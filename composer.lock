@@ -1024,16 +1024,16 @@
         },
         {
             "name": "prinsfrank/pdfparser",
-            "version": "v4.4.0",
+            "version": "v4.7.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/PrinsFrank/pdfparser.git",
-                "reference": "5dd1606a69a453919af363e92b1a446cb861edc7"
+                "reference": "ec76681c764b58e23b7c5fe647a6b29a6b3ef42e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/PrinsFrank/pdfparser/zipball/5dd1606a69a453919af363e92b1a446cb861edc7",
-                "reference": "5dd1606a69a453919af363e92b1a446cb861edc7",
+                "url": "https://api.github.com/repos/PrinsFrank/pdfparser/zipball/ec76681c764b58e23b7c5fe647a6b29a6b3ef42e",
+                "reference": "ec76681c764b58e23b7c5fe647a6b29a6b3ef42e",
                 "shasum": ""
             },
             "require": {
@@ -1047,7 +1047,7 @@
             },
             "require-dev": {
                 "friendsofphp/php-cs-fixer": "^3.65",
-                "phpstan/phpstan": "2.3.5",
+                "phpstan/phpstan": "2.3.7",
                 "phpstan/phpstan-deprecation-rules": "^2.0",
                 "phpstan/phpstan-phpunit": "^2.1",
                 "phpstan/phpstan-strict-rules": "^2",
@@ -1068,7 +1068,7 @@
             "description": "PHP library to Read and extract text & images from PDFs - Fast & Low memory - Built from scratch",
             "support": {
                 "issues": "https://github.com/PrinsFrank/pdfparser/issues",
-                "source": "https://github.com/PrinsFrank/pdfparser/tree/v4.4.0"
+                "source": "https://github.com/PrinsFrank/pdfparser/tree/v4.7.0"
             },
             "funding": [
                 {
@@ -1076,7 +1076,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-19T17:05:41+00:00"
+            "time": "2026-12-04T14:40:07+00:00"
         }
     ],
     "packages-dev": [
