@@ -6,11 +6,10 @@ namespace OCA\TravelManager\Pdf;
 
 use OCA\TravelManager\Exception\PdfException;
 use PrinsFrank\PdfParser\Document\ContentStream\PositionedText\PositionedTextElement;
-use PrinsFrank\PdfParser\Document\Dictionary\Decorator\Font;
 use PrinsFrank\PdfParser\Document\Dictionary\Decorator\Page;
 use PrinsFrank\PdfParser\Exception\AuthenticationFailedException;
 use PrinsFrank\PdfParser\Extraction\SpaceDetection\SpaceDetector;
-use PrinsFrank\PdfParser\Extraction\TextGrouping\TextGrouping;
+use PrinsFrank\PdfParser\Extraction\TextGrouping\ColumnGrouping\ColumnGroupingStrategy;
 use PrinsFrank\PdfParser\PdfParser;
 
 /**
@@ -53,7 +52,7 @@ class PrinsPdfReader implements IPdfReader {
 			throw $e;
 		} catch (\Throwable $e) {
 			// An encrypted file that fails anywhere is reported as encrypted: as of
-			// 4.3.0 the library opens an RC4 file without asking but then cannot
+			// 4.4.0 the library opens an RC4 file without asking but then cannot
 			// decrypt its streams, even given the right password, and "protected"
 			// says more to the user than a decompression error.
 			if (str_contains($bytes, '/Encrypt')) {
@@ -69,40 +68,36 @@ class PrinsPdfReader implements IPdfReader {
 	}
 
 	private function pageText(Page $page): string {
-		/** @var array<string, Font> $fontCache */
-		$fontCache = [];
+		// A piece with no font cannot be decoded, and grouping measures every
+		// piece (which throws without a font). The library then gives up on the
+		// whole page; dropping the piece is the smaller loss.
+		$decodable = array_values(array_filter(
+			$page->getPositionedTextElements(),
+			static fn (PositionedTextElement $element): bool => $element->textState->font !== null,
+		));
 		$lines = [];
-		foreach (TextGrouping::group($page->getPositionedTextElements(), $page, $fontCache) as $elements) {
-			$lines[] = $this->lineText($elements, $page, $fontCache);
+		foreach (ColumnGroupingStrategy::group($decodable) as $elements) {
+			$lines[] = $this->lineText($elements);
 		}
 		return implode("\n", $lines);
 	}
 
 	/**
 	 * @param list<PositionedTextElement> $elements one line, left to right
-	 * @param array<string, Font> $fontCache
 	 */
-	private function lineText(array $elements, Page $page, array &$fontCache): string {
+	private function lineText(array $elements): string {
 		$line = '';
 		$previous = null;
-		$previousFont = null;
 		foreach ($elements as $element) {
-			$fontName = $element->textState->fontName;
-			if ($fontName === null) {
-				// A piece with no font cannot be decoded. The library gives up on
-				// the whole page here; losing the piece is the smaller loss.
-				continue;
-			}
-			$font = $fontCache[$fontName->value] ??= $page->getFont($fontName);
-			$text = $element->getText($font);
+			$text = $element->getText();
 			if ($text === '') {
 				continue;
 			}
 
-			if ($previous !== null && $previousFont !== null) {
-				$gap = $element->absoluteMatrix->offsetX - $previous->getRight($page, $fontCache);
+			if ($previous !== null) {
+				$gap = $element->absoluteMatrix->offsetX - $previous->getRight();
 				$wordSpace = !str_ends_with($line, ' ') && !str_starts_with($text, ' ')
-					&& SpaceDetector::shouldContainExtraSpace($element, $previous, $previousFont);
+					&& SpaceDetector::shouldContainExtraSpace($element, $previous);
 				$separator = PdfLayout::separator($gap, $element->getHeight(), $wordSpace);
 				if ($separator === "\t") {
 					$line = rtrim($line, ' ');
@@ -113,7 +108,6 @@ class PrinsPdfReader implements IPdfReader {
 
 			$line .= $text;
 			$previous = $element;
-			$previousFont = $font;
 		}
 		return $line;
 	}
