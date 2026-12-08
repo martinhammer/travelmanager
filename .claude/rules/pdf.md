@@ -13,7 +13,7 @@ paths:
   target, and a FlixBus boarding pass's manage-my-booking link carries an
   `auth_token` — which would then sit in `body_text` and go to the model. Text
   only, through `PrinsPdfReader`.
-- **prinsfrank/pdfparser 4.3.0 cannot decrypt RC4.** It opens an owner-only
+- **prinsfrank/pdfparser (still as of 4.4.0) cannot decrypt RC4.** It opens an owner-only
   file without asking (right) and then fails to inflate its streams, even with
   the correct password (poppler reads the same files). `PrinsPdfReader` reports
   any failure on a file carrying `/Encrypt` as `encrypted`;
