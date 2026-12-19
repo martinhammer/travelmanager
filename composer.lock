@@ -216,16 +216,16 @@
         },
         {
             "name": "bytestream/horde-imap-client",
-            "version": "v2.34.6",
+            "version": "v2.34.8",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bytestream/Imap_Client.git",
-                "reference": "d6b5cebf348a57ea6c05345af1ef6821431f8a91"
+                "reference": "399c6eb16f527af1a1e1e9b429e5af2eedcbee57"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/bytestream/Imap_Client/zipball/d6b5cebf348a57ea6c05345af1ef6821431f8a91",
-                "reference": "d6b5cebf348a57ea6c05345af1ef6821431f8a91",
+                "url": "https://api.github.com/repos/bytestream/Imap_Client/zipball/399c6eb16f527af1a1e1e9b429e5af2eedcbee57",
+                "reference": "399c6eb16f527af1a1e1e9b429e5af2eedcbee57",
                 "shasum": ""
             },
             "require": {
@@ -267,9 +267,9 @@
             "description": "Horde IMAP client library",
             "homepage": "https://www.horde.org/libraries/Horde_Imap_Client",
             "support": {
-                "source": "https://github.com/bytestream/Imap_Client/tree/v2.34.6"
+                "source": "https://github.com/bytestream/Imap_Client/tree/v2.34.8"
             },
-            "time": "2026-11-27T15:26:42+00:00"
+            "time": "2026-12-15T14:10:58+00:00"
         },
         {
             "name": "bytestream/horde-listheaders",
@@ -497,16 +497,16 @@
         },
         {
             "name": "bytestream/horde-socket-client",
-            "version": "v2.2.1",
+            "version": "v2.2.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bytestream/Socket_Client.git",
-                "reference": "7687d26b43c65bbabdd9b6452770aaddea82946d"
+                "reference": "9388d49d2920e2d3c72310d606e39cf610343534"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/bytestream/Socket_Client/zipball/7687d26b43c65bbabdd9b6452770aaddea82946d",
-                "reference": "7687d26b43c65bbabdd9b6452770aaddea82946d",
+                "url": "https://api.github.com/repos/bytestream/Socket_Client/zipball/9388d49d2920e2d3c72310d606e39cf610343534",
+                "reference": "9388d49d2920e2d3c72310d606e39cf610343534",
                 "shasum": ""
             },
             "require": {
@@ -536,9 +536,9 @@
             "description": "Horde network socket client library",
             "homepage": "https://www.horde.org",
             "support": {
-                "source": "https://github.com/bytestream/Socket_Client/tree/v2.2.1"
+                "source": "https://github.com/bytestream/Socket_Client/tree/v2.2.2"
             },
-            "time": "2021-12-21T19:22:30+00:00"
+            "time": "2026-12-08T15:09:52+00:00"
         },
         {
             "name": "bytestream/horde-stream",
@@ -1126,8 +1126,7 @@
                 "issues": "https://github.com/nextcloud-deps/ocp/issues",
                 "source": "https://github.com/nextcloud-deps/ocp/tree/stable33"
             },
-            "time": "2026-12-12T12:52:52+00:00",
-            "published-time": "2026-12-12T12:52:57+00:00"
+            "time": "2026-12-12T12:52:52+00:00"
         },
         {
             "name": "psr/clock",
@@ -1346,5 +1345,5 @@
         "php": "8.2",
         "ext-gd": "8.2.0"
     },
-    "plugin-api-version": "2.11.0"
+    "plugin-api-version": "2.9.0"
 }
