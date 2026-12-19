@@ -1024,16 +1024,16 @@
         },
         {
             "name": "prinsfrank/pdfparser",
-            "version": "v4.7.0",
+            "version": "v4.10.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/PrinsFrank/pdfparser.git",
-                "reference": "ec76681c764b58e23b7c5fe647a6b29a6b3ef42e"
+                "reference": "384c1e4d28188abb21224137182bdcc6ad32eaf3"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/PrinsFrank/pdfparser/zipball/ec76681c764b58e23b7c5fe647a6b29a6b3ef42e",
-                "reference": "ec76681c764b58e23b7c5fe647a6b29a6b3ef42e",
+                "url": "https://api.github.com/repos/PrinsFrank/pdfparser/zipball/384c1e4d28188abb21224137182bdcc6ad32eaf3",
+                "reference": "384c1e4d28188abb21224137182bdcc6ad32eaf3",
                 "shasum": ""
             },
             "require": {
@@ -1068,7 +1068,7 @@
             "description": "PHP library to Read and extract text & images from PDFs - Fast & Low memory - Built from scratch",
             "support": {
                 "issues": "https://github.com/PrinsFrank/pdfparser/issues",
-                "source": "https://github.com/PrinsFrank/pdfparser/tree/v4.7.0"
+                "source": "https://github.com/PrinsFrank/pdfparser/tree/v4.10.0"
             },
             "funding": [
                 {
@@ -1076,7 +1076,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-04T14:40:07+00:00"
+            "time": "2026-12-10T20:07:31+00:00"
         }
     ],
     "packages-dev": [
@@ -1126,8 +1126,7 @@
                 "issues": "https://github.com/nextcloud-deps/ocp/issues",
                 "source": "https://github.com/nextcloud-deps/ocp/tree/stable33"
             },
-            "time": "2026-12-12T12:52:52+00:00",
-            "published-time": "2026-12-12T12:52:57+00:00"
+            "time": "2026-12-12T12:52:52+00:00"
         },
         {
             "name": "psr/clock",
@@ -1346,5 +1345,5 @@
         "php": "8.2",
         "ext-gd": "8.2.0"
     },
-    "plugin-api-version": "2.11.0"
+    "plugin-api-version": "2.9.0"
 }
