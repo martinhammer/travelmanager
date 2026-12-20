@@ -384,7 +384,7 @@ class BookingMapper extends QBMapper {
 	 */
 	private function fetchSummaries(IQueryBuilder $qb, bool $withDetails = false): array {
 		$result = $qb->executeQuery();
-		/** @var list<array<string, mixed>> $rows */
+		/** @var list<array<string, string|int|bool|null>> $rows */
 		$rows = $result->fetchAll();
 		$result->closeCursor();
 		$summaries = [];
@@ -510,13 +510,21 @@ class BookingMapper extends QBMapper {
 			. (string)$qb->createNamedParameter(new \DateTime($day), IQueryBuilder::PARAM_DATETIME_MUTABLE);
 	}
 
-	/** Databases disagree on where NULL sorts, so it gets a key of its own. */
+	/**
+	 * Databases disagree on where NULL sorts, so it gets a key of its own.
+	 *
+	 * @param 'ASC'|'DESC' $direction
+	 */
 	private function orderNullsLast(IQueryBuilder $qb, string $column, string $direction): void {
 		$qb->addOrderBy($qb->createFunction('CASE WHEN ' . $qb->getColumnName($column) . ' IS NULL THEN 1 ELSE 0 END'), 'ASC')
 			->addOrderBy($column, $direction);
 	}
 
-	/** Case-insensitive, with rows that have no text last in both directions. */
+	/**
+	 * Case-insensitive, with rows that have no text last in both directions.
+	 *
+	 * @param 'ASC'|'DESC' $direction
+	 */
 	private function orderTextBlanksLast(IQueryBuilder $qb, string $column, string $direction): void {
 		$text = 'NULLIF(' . $qb->getColumnName($column) . ', \'\')';
 		$qb->addOrderBy($qb->createFunction('CASE WHEN ' . $text . ' IS NULL THEN 1 ELSE 0 END'), 'ASC')

@@ -121,7 +121,7 @@ class ProcessedMessageMapper extends QBMapper {
 	 */
 	private function fetchSummaries(IQueryBuilder $qb): array {
 		$result = $qb->executeQuery();
-		/** @var list<array<string, mixed>> $rows */
+		/** @var list<array<string, string|int|bool|null>> $rows */
 		$rows = $result->fetchAll();
 		$result->closeCursor();
 		$summaries = [];
@@ -198,7 +198,11 @@ class ProcessedMessageMapper extends QBMapper {
 		$qb->addOrderBy('id', 'ASC');
 	}
 
-	/** Databases disagree on where NULL sorts, so it gets a key of its own. */
+	/**
+	 * Databases disagree on where NULL sorts, so it gets a key of its own.
+	 *
+	 * @param 'ASC'|'DESC' $direction
+	 */
 	private function orderNullsLast(IQueryBuilder $qb, string $column, string $direction): void {
 		$qb->addOrderBy($qb->createFunction('CASE WHEN ' . $qb->getColumnName($column) . ' IS NULL THEN 1 ELSE 0 END'), 'ASC')
 			->addOrderBy($column, $direction);
