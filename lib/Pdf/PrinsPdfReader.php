@@ -51,10 +51,11 @@ class PrinsPdfReader implements IPdfReader {
 		} catch (PdfException $e) {
 			throw $e;
 		} catch (\Throwable $e) {
-			// An encrypted file that fails anywhere is reported as encrypted: as of
-			// 4.4.0 the library opens an RC4 file without asking but then cannot
-			// decrypt its streams, even given the right password, and "protected"
-			// says more to the user than a decompression error.
+			// An encrypted file that fails anywhere is reported as encrypted: a
+			// stream that does not decrypt surfaces as a decompression or parse
+			// error, and "protected" says more to the user than that. (Before
+			// 4.10 this caught every RC4 file; it now guards what the library
+			// still cannot decrypt.)
 			if (str_contains($bytes, '/Encrypt')) {
 				throw new PdfException('The PDF is encrypted and could not be decrypted', true, $e);
 			}

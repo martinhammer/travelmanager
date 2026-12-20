@@ -125,13 +125,13 @@ New namespace `OCA\TravelManager\Pdf`:
     restricted) without asking — and throws `AuthenticationFailedException` only
     when a real password is needed. That becomes `PdfException` with
     `encrypted = true`.
-    *Implemented:* as of 4.3.0 the library cannot decrypt RC4 streams at all,
+    *Implemented:* up to 4.9 the library could not decrypt RC4 streams at all,
     even with the right password (verified against Ghostscript output that
-    poppler reads). So any failure on a file carrying `/Encrypt` is reported as
-    encrypted rather than as a broken file, and
-    `testAnOwnerOnlyRc4FileIsReportedAsEncryptedForNow` pins it: when the
-    library is fixed, that test fails and should assert the text instead. AES,
-    which most current generators use, could not be tested locally;
+    poppler reads); 4.10 reads them, and
+    `testAnOwnerOnlyFileIsReadWithoutAPassword` pins that. Any failure on a
+    file carrying `/Encrypt` is still reported as encrypted rather than as a
+    broken file. AES (AESV3 since 4.9), which most current generators use,
+    could not be tested locally: Ghostscript writes only RC4;
   - walks pages up to `$maxPages`, and builds each line from the library's own
     pieces: `TextGrouping::group()` for lines, `SpaceDetector` for word spaces,
     `PositionedTextElement::getRight()` and `getHeight()` for the gap. That is
@@ -429,6 +429,5 @@ Consequences:
    1.14 em, a margin of about 0.3 em on either side. Revisit as more PDF-only
    emails arrive; they can be added to `samples/` and run through the reader
    without code changes.
-3. **Upstream, for prinsfrank/pdfparser:** a column-gap option (§3.3), and the
-   RC4 decryption failure (§3.3) with a reproduction from
-   `tests/fixtures/pdf/generate.php`.
+3. **Upstream, for prinsfrank/pdfparser:** a column-gap option (§3.3). (The
+   RC4 decryption failure is fixed as of 4.10.)
