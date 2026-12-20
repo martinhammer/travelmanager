@@ -31,13 +31,13 @@ start. One line per item: date, the skill it concerns, what to do.
   pacing against the background job), refreshing on its
   own when the tab becomes visible again, and an `r` shortcut as in Mail.
 
-- ⏳ **Next step:** run flights **end-to-end** for one user against a live
-  mailbox + Task Processing provider (the path is all wired — ingestion →
-  schedule → listener → draft; use "Read mailbox now" + the activity log to watch
-  each step), then tune the extraction prompt against the `dropped` rows in the
-  Messages view, then enable multi-user fan-out. Scanned PDF attachments (OCR)
-  and Calendar/Notes projection remain deferred.
-
-Build/implement order from here: end-to-end flight extraction (single user) →
-prompt tuning on real emails → **archive sweep + `body_text`/`last_response` GC**
-→ multi-user fan-out.
+- ⏳ **Next step** (refreshed 2026-12-20): implement
+  `docs/mailbox-cursor-spec.md` (roadmap #1). Paging (`docs/paging-spec.md`,
+  roadmap #17), which had to come first, is in. The
+  single-user end-to-end run and multi-user fan-out that this note used to
+  list are done (1.19.0, about 100 real bookings tested); further prompt work
+  is roadmap #4. The
+  roadmap and its order live in the Travel Manager roadmap doc; after these two
+  come applying follow-up emails (#2), retention and the archive sweep with
+  `body_text`/`last_response` GC (#3), and the extraction quality loop (#4).
+  Scanned PDF attachments (OCR) and Calendar/Notes projection remain deferred.

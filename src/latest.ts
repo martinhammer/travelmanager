@@ -13,3 +13,28 @@ export const latestOnly = (): (() => () => boolean) => {
 		return () => mine === generation
 	}
 }
+
+/**
+ * Remembers the work started last, for whoever has to wait until it is done
+ * without having started it.
+ */
+export const lastStarted = (): {
+	track: <T>(work: Promise<T>) => Promise<T>
+	settled: () => Promise<void>
+} => {
+	let last: Promise<unknown> = Promise.resolve()
+	return {
+		track: (work) => {
+			last = work
+			return work
+		},
+		/** Also waits for what is started meanwhile. How it ended is not told. */
+		settled: async () => {
+			let awaited: Promise<unknown>
+			do {
+				awaited = last
+				await awaited.catch(() => {})
+			} while (awaited !== last)
+		},
+	}
+}

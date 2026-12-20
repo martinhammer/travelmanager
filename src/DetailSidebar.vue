@@ -3,14 +3,15 @@ import { computed, ref } from 'vue'
 import NcAppSidebar from '@nextcloud/vue/components/NcAppSidebar'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
+import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { n, t } from '@nextcloud/l10n'
-import type { Booking, Message, ReviewState, Trip } from './api'
+import type { BookingBase, ReviewState } from './api'
 import { leaveDuplicateGroup, setBookingReviewState } from './api'
-import type { DetailType } from './detail'
+import type { DetailType, Named } from './detail'
 import BookingDetails from './BookingDetails.vue'
-import { bookingsFromMessage, byId, messageForBooking, relatedBookings } from './detail'
-import { bookingSpan, possibleDuplicates, reviewActions } from './bookings'
+import { detailLabel } from './detail'
+import { bookingSpan, reviewActions } from './bookings'
 import {
 	askDeleteBooking,
 	askDeleteTrip,
@@ -30,8 +31,7 @@ import {
 	typeName,
 } from './labels'
 import { formatSpan, formatTimestamp } from './grid'
-import { reload } from './store'
-import { inTravelOrder, tripSpan } from './trips'
+import { detail, loadDetail, reload, reportFailure } from './store'
 import { messageStatusLabel } from './messages'
 
 /**
@@ -50,9 +50,6 @@ import { messageStatusLabel } from './messages'
 const props = defineProps<{
 	type: DetailType
 	id: number
-	bookings: Booking[]
-	trips: Trip[]
-	messages: Message[]
 	/** Label of wherever this was opened from, for the back button. */
 	backLabel: string | null
 }>()
@@ -60,15 +57,39 @@ const props = defineProps<{
 const emit = defineEmits<{
 	close: []
 	back: []
-	open: [type: DetailType, id: number]
+	/** Follow a link; `from` names the record it was followed from. */
+	open: [type: DetailType, id: number, from: string | null]
 }>()
 
-const booking = computed(() => props.type === 'booking' ? byId(props.bookings, props.id) : null)
-const trip = computed(() => props.type === 'trip' ? byId(props.trips, props.id) : null)
-const message = computed(() => props.type === 'message' ? byId(props.messages, props.id) : null)
+// App.vue keys this component by record, so setup runs once for each.
+reportFailure(loadDetail(props.type, props.id))
 
-/** The entity the route points at, whichever kind it is. */
-const found = computed(() => booking.value ?? trip.value ?? message.value)
+// The store may still hold the previous panel's record.
+const state = computed(() =>
+	detail.value?.type === props.type && detail.value.id === props.id ? detail.value : null)
+const status = computed(() => state.value?.status ?? 'loading')
+
+const ofBooking = computed(() => state.value?.record?.type === 'booking' ? state.value.record.data : null)
+const ofTrip = computed(() => state.value?.record?.type === 'trip' ? state.value.record.data : null)
+const ofMessage = computed(() => state.value?.record?.type === 'message' ? state.value.record.data : null)
+
+const booking = computed(() => ofBooking.value?.booking ?? null)
+const trip = computed(() => ofTrip.value?.trip ?? null)
+const message = computed(() => ofMessage.value?.message ?? null)
+
+/** The record in the form that names it, once loaded. */
+const named = computed((): Named | null => {
+	if (booking.value !== null) {
+		return { type: 'booking', item: booking.value }
+	}
+	if (trip.value !== null) {
+		return { type: 'trip', item: trip.value }
+	}
+	return message.value === null ? null : { type: 'message', item: message.value }
+})
+
+const follow = (type: DetailType, id: number): void =>
+	emit('open', type, id, named.value === null ? null : detailLabel(named.value))
 
 /** The colour to mark the panel heading with, if this is a trip that has one. */
 const headerColor = computed(() => trip.value?.color ?? null)
@@ -85,7 +106,14 @@ const title = computed(() => {
 	if (message.value !== null) {
 		return message.value.subject || t('travelmanager', '(no subject)')
 	}
-	return t('travelmanager', 'Not found')
+	switch (status.value) {
+	case 'missing':
+		return t('travelmanager', 'Not found')
+	case 'failed':
+		return t('travelmanager', 'Could not be loaded')
+	default:
+		return t('travelmanager', 'Loading…')
+	}
 })
 
 /** A label/value pair, dropped when the value is empty. */
@@ -120,13 +148,12 @@ const headerFields = computed<Field[]>(() => {
 		].filter((f): f is Field => f !== null)
 	}
 	if (trip.value !== null) {
-		const span = tripSpan(tripBookings.value)
 		return [
 			// Empty for an unclassified trip, and `field` drops empties — so the row
 			// is absent rather than saying "Type: —".
 			field(t('travelmanager', 'Type'), tripTypeLabel(trip.value.type)),
-			field(t('travelmanager', 'Travel dates'), formatSpan(span.start, span.end)),
-			field(t('travelmanager', 'Bookings'), tripBookings.value.length),
+			field(t('travelmanager', 'Travel dates'), formatSpan(trip.value.spanStart, trip.value.spanEnd)),
+			field(t('travelmanager', 'Bookings'), trip.value.bookingCount),
 		].filter((f): f is Field => f !== null)
 	}
 	if (message.value !== null) {
@@ -143,38 +170,23 @@ const headerFields = computed<Field[]>(() => {
 
 // --- the trail ------------------------------------------------------------
 
-const bookingTrip = computed(() =>
-	booking.value?.tripId == null ? null : byId(props.trips, booking.value.tripId))
-
-const bookingMessage = computed(() =>
-	booking.value === null ? null : messageForBooking(props.messages, booking.value))
-
-const tripBookings = computed(() =>
-	trip.value === null ? [] : inTravelOrder(props.bookings.filter((b) => b.tripId === trip.value?.id)))
-
-const messageBookings = computed(() =>
-	message.value === null ? [] : bookingsFromMessage(props.bookings, message.value))
+const bookingTrip = computed(() => ofBooking.value?.trip ?? null)
+const bookingMessage = computed(() => ofBooking.value?.sourceMessage ?? null)
+const tripBookings = computed(() => ofTrip.value?.bookings ?? [])
+const messageBookings = computed(() => ofMessage.value?.createdBookings ?? [])
 
 // The 'related' case: bookings this email is about but did not create. Kept
 // separate from the list above — "made this" and "is about this" are different
 // claims, and conflating them would misreport what the app actually did.
-const messageRelated = computed(() =>
-	message.value === null ? [] : relatedBookings(props.bookings, message.value))
+const messageRelated = computed(() => ofMessage.value?.relatedBookings ?? [])
 
 // A third, different claim again: not "this email is about that booking" but
 // "these two bookings may be the same thing". It hangs off the bookings rather
 // than the message, so it shows on both sides of the pair and on either email
 // that produced one of them — which of the two arrived first is an accident of
 // processing order that the user should not have to reason about.
-const bookingDuplicates = computed(() =>
-	booking.value === null ? [] : possibleDuplicates(props.bookings, booking.value))
-
-const messageDuplicates = computed(() => {
-	const seen = new Set<number>()
-	return messageBookings.value
-		.flatMap((item) => possibleDuplicates(props.bookings, item))
-		.filter((item) => !seen.has(item.id) && seen.add(item.id))
-})
+const bookingDuplicates = computed(() => ofBooking.value?.duplicates ?? [])
+const messageDuplicates = computed(() => ofMessage.value?.duplicates ?? [])
 
 // --- acting on it ----------------------------------------------------------
 
@@ -190,7 +202,7 @@ const acting = ref(false)
  * The others stay grouped.
  * @param item the booking listed in the row the button was pressed in
  */
-const onNotADuplicate = async (item: Booking) => {
+const onNotADuplicate = async (item: BookingBase) => {
 	if (acting.value) {
 		return
 	}
@@ -210,7 +222,7 @@ const onNotADuplicate = async (item: Booking) => {
  * @param item the booking being moved
  * @param target the review state to move it to
  */
-const onReview = async (item: Booking, target: ReviewState) => {
+const onReview = async (item: BookingBase, target: ReviewState) => {
 	// Discarding unlinks the booking from its trip, and Restore does not put it
 	// back. Say so at the moment it happens rather than letting the user find the
 	// trip empty later.
@@ -241,7 +253,7 @@ const onReview = async (item: Booking, target: ReviewState) => {
  * @param item the booking being acted on
  * @param target the review state the button moves it to
  */
-const onReviewAction = (item: Booking, target: ReviewState) => {
+const onReviewAction = (item: BookingBase, target: ReviewState) => {
 	if (target === 'confirmed' && item.reviewState === 'draft') {
 		openTripPicker(item)
 		return
@@ -288,7 +300,15 @@ const reviewVariant = (target: ReviewState): 'primary' | 'secondary' | 'error' =
 				← {{ backLabel }}
 			</NcButton>
 
-			<NcEmptyContent v-if="found === null"
+			<NcEmptyContent v-if="status === 'loading'" :name="t('travelmanager', 'Loading…')">
+				<template #icon>
+					<NcLoadingIcon />
+				</template>
+			</NcEmptyContent>
+			<NcEmptyContent v-else-if="status === 'failed'"
+				:name="t('travelmanager', 'Could not be loaded')"
+				:description="t('travelmanager', 'Refresh to try again.')" />
+			<NcEmptyContent v-else-if="status === 'missing'"
 				:name="t('travelmanager', 'Not found')"
 				:description="t('travelmanager', 'This item no longer exists, or was deleted.')" />
 
@@ -312,15 +332,13 @@ const reviewVariant = (target: ReviewState): 'primary' | 'secondary' | 'error' =
 					     kind of thing this is, the link says which one. -->
 					<li v-if="bookingTrip !== null" :class="$style.linkRow">
 						<span class="tm-badge">{{ t('travelmanager', 'Trip') }}</span>
-						<NcButton :class="$style.link" variant="tertiary" @click="emit('open', 'trip', bookingTrip.id)">
+						<NcButton :class="$style.link" variant="tertiary" @click="follow('trip', bookingTrip.id)">
 							{{ tripLabel(bookingTrip) }}
 						</NcButton>
 					</li>
-					<!-- Only offered when the message is loaded; the parent fetches it on
-					     demand for bookings older than the message list's page. -->
 					<li v-if="bookingMessage !== null" :class="$style.linkRow">
 						<span class="tm-badge">{{ t('travelmanager', 'Source email') }}</span>
-						<NcButton :class="$style.link" variant="tertiary" @click="emit('open', 'message', bookingMessage.id)">
+						<NcButton :class="$style.link" variant="tertiary" @click="follow('message', bookingMessage.id)">
 							{{ bookingMessage.subject || bookingMessage.messageId }}
 						</NcButton>
 					</li>
@@ -346,7 +364,7 @@ const reviewVariant = (target: ReviewState): 'primary' | 'secondary' | 'error' =
 					<ul :class="$style.links">
 						<li v-for="item in bookingDuplicates" :key="item.id" :class="$style.linkRow">
 							<span class="tm-badge">{{ typeName(item.type) }}</span>
-							<NcButton :class="[$style.link, $style.linkRowGrow]" variant="tertiary" @click="emit('open', 'booking', item.id)">
+							<NcButton :class="[$style.link, $style.linkRowGrow]" variant="tertiary" @click="follow('booking', item.id)">
 								{{ bookingLabel(item) }}
 							</NcButton>
 							<!-- Removes *this row's* booking from the group, leaving
@@ -393,7 +411,7 @@ const reviewVariant = (target: ReviewState): 'primary' | 'secondary' | 'error' =
 				<ul :class="$style.links">
 					<li v-for="item in tripBookings" :key="item.id" :class="$style.linkRow">
 						<span class="tm-badge">{{ typeName(item.type) }}</span>
-						<NcButton :class="$style.link" variant="tertiary" @click="emit('open', 'booking', item.id)">
+						<NcButton :class="$style.link" variant="tertiary" @click="follow('booking', item.id)">
 							{{ bookingLabel(item) }}
 						</NcButton>
 					</li>
@@ -442,7 +460,7 @@ const reviewVariant = (target: ReviewState): 'primary' | 'secondary' | 'error' =
 				<ul :class="$style.links">
 					<li v-for="item in messageBookings" :key="item.id" :class="$style.linkRow">
 						<span class="tm-badge">{{ typeName(item.type) }}</span>
-						<NcButton :class="$style.link" variant="tertiary" @click="emit('open', 'booking', item.id)">
+						<NcButton :class="$style.link" variant="tertiary" @click="follow('booking', item.id)">
 							{{ bookingLabel(item) }}
 						</NcButton>
 					</li>
@@ -461,7 +479,7 @@ const reviewVariant = (target: ReviewState): 'primary' | 'secondary' | 'error' =
 					<ul :class="$style.links">
 						<li v-for="item in messageRelated" :key="item.id" :class="$style.linkRow">
 							<span class="tm-badge">{{ typeName(item.type) }}</span>
-							<NcButton :class="$style.link" variant="tertiary" @click="emit('open', 'booking', item.id)">
+							<NcButton :class="$style.link" variant="tertiary" @click="follow('booking', item.id)">
 								{{ bookingLabel(item) }}
 							</NcButton>
 						</li>
@@ -478,7 +496,7 @@ const reviewVariant = (target: ReviewState): 'primary' | 'secondary' | 'error' =
 					<ul :class="$style.links">
 						<li v-for="item in messageDuplicates" :key="item.id" :class="$style.linkRow">
 							<span class="tm-badge">{{ typeName(item.type) }}</span>
-							<NcButton :class="$style.link" variant="tertiary" @click="emit('open', 'booking', item.id)">
+							<NcButton :class="$style.link" variant="tertiary" @click="follow('booking', item.id)">
 								{{ bookingLabel(item) }}
 							</NcButton>
 						</li>

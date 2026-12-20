@@ -281,6 +281,173 @@
                     }
                 }
             },
+            "BookingDetail": {
+                "type": "object",
+                "required": [
+                    "booking",
+                    "sourceMessage",
+                    "duplicates",
+                    "trip"
+                ],
+                "properties": {
+                    "booking": {
+                        "$ref": "#/components/schemas/Booking"
+                    },
+                    "sourceMessage": {
+                        "nullable": true,
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/MessageSummary"
+                            }
+                        ]
+                    },
+                    "duplicates": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/BookingSummary"
+                        }
+                    },
+                    "trip": {
+                        "nullable": true,
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/TripSummary"
+                            }
+                        ]
+                    }
+                }
+            },
+            "BookingList": {
+                "type": "object",
+                "required": [
+                    "items",
+                    "total",
+                    "offset",
+                    "limit"
+                ],
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/BookingSummary"
+                        }
+                    },
+                    "total": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "format": "int64"
+                    }
+                }
+            },
+            "BookingSummary": {
+                "type": "object",
+                "required": [
+                    "id",
+                    "tripId",
+                    "type",
+                    "provider",
+                    "bookingReference",
+                    "confirmationNumber",
+                    "title",
+                    "status",
+                    "reviewState",
+                    "confidence",
+                    "sourceMessageId",
+                    "duplicateGroupId",
+                    "startDate",
+                    "endDate",
+                    "createdAt",
+                    "updatedAt",
+                    "confirmedAt",
+                    "hasPossibleDuplicate"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "tripId": {
+                        "type": "integer",
+                        "format": "int64",
+                        "nullable": true
+                    },
+                    "type": {
+                        "type": "string"
+                    },
+                    "provider": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "bookingReference": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "confirmationNumber": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "title": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "reviewState": {
+                        "type": "string"
+                    },
+                    "confidence": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true
+                    },
+                    "sourceMessageId": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "duplicateGroupId": {
+                        "type": "integer",
+                        "format": "int64",
+                        "nullable": true
+                    },
+                    "details": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "object"
+                        }
+                    },
+                    "startDate": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "endDate": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "createdAt": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "updatedAt": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "confirmedAt": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "hasPossibleDuplicate": {
+                        "type": "boolean"
+                    }
+                }
+            },
             "ConnectionTest": {
                 "type": "object",
                 "required": [
@@ -441,6 +608,160 @@
                     }
                 }
             },
+            "MessageDetail": {
+                "type": "object",
+                "required": [
+                    "message",
+                    "createdBookings",
+                    "relatedBookings",
+                    "duplicates"
+                ],
+                "properties": {
+                    "message": {
+                        "$ref": "#/components/schemas/Message"
+                    },
+                    "createdBookings": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/BookingSummary"
+                        }
+                    },
+                    "relatedBookings": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/BookingSummary"
+                        }
+                    },
+                    "duplicates": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/BookingSummary"
+                        }
+                    }
+                }
+            },
+            "MessageList": {
+                "type": "object",
+                "required": [
+                    "items",
+                    "total",
+                    "offset",
+                    "limit"
+                ],
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/MessageSummary"
+                        }
+                    },
+                    "total": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "format": "int64"
+                    }
+                }
+            },
+            "MessageSummary": {
+                "type": "object",
+                "required": [
+                    "id",
+                    "mailbox",
+                    "messageId",
+                    "subject",
+                    "sender",
+                    "status",
+                    "failureKind",
+                    "issueReasons",
+                    "relatedBookingIds",
+                    "error",
+                    "hasResponse",
+                    "attempts",
+                    "canRetry",
+                    "discarded",
+                    "attachments",
+                    "sentAt",
+                    "processedAt"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "mailbox": {
+                        "type": "string"
+                    },
+                    "messageId": {
+                        "type": "string"
+                    },
+                    "subject": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "sender": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "failureKind": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "issueReasons": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "relatedBookingIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int64"
+                        }
+                    },
+                    "error": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "hasResponse": {
+                        "type": "boolean"
+                    },
+                    "attempts": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "canRetry": {
+                        "type": "boolean"
+                    },
+                    "discarded": {
+                        "type": "boolean"
+                    },
+                    "attachments": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/Attachment"
+                        }
+                    },
+                    "sentAt": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "processedAt": {
+                        "type": "string",
+                        "nullable": true
+                    }
+                }
+            },
             "OCSMeta": {
                 "type": "object",
                 "required": [
@@ -462,6 +783,45 @@
                     },
                     "itemsperpage": {
                         "type": "string"
+                    }
+                }
+            },
+            "Summary": {
+                "type": "object",
+                "required": [
+                    "draftBookings",
+                    "messagesNeedingAttention",
+                    "possibleDuplicates",
+                    "bookingTypes",
+                    "messages",
+                    "bookings"
+                ],
+                "properties": {
+                    "draftBookings": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "messagesNeedingAttention": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "possibleDuplicates": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "bookingTypes": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "messages": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "bookings": {
+                        "type": "integer",
+                        "format": "int64"
                     }
                 }
             },
@@ -513,6 +873,97 @@
                     "updatedAt": {
                         "type": "string",
                         "nullable": true
+                    }
+                }
+            },
+            "TripDetail": {
+                "type": "object",
+                "required": [
+                    "trip",
+                    "bookings"
+                ],
+                "properties": {
+                    "trip": {
+                        "$ref": "#/components/schemas/TripSummary"
+                    },
+                    "bookings": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/BookingSummary"
+                        }
+                    }
+                }
+            },
+            "TripSummary": {
+                "type": "object",
+                "required": [
+                    "id",
+                    "name",
+                    "type",
+                    "color",
+                    "startDate",
+                    "endDate",
+                    "notes",
+                    "createdAt",
+                    "updatedAt",
+                    "spanStart",
+                    "spanEnd",
+                    "bookingTypes",
+                    "bookingCount"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "color": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "startDate": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "endDate": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "notes": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "createdAt": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "updatedAt": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "spanStart": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "spanEnd": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "bookingTypes": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "bookingCount": {
+                        "type": "integer",
+                        "format": "int64"
                     }
                 }
             },
@@ -1298,7 +1749,7 @@
         "/ocs/v2.php/apps/travelmanager/api/bookings": {
             "get": {
                 "operationId": "booking-index",
-                "summary": "List the current user's bookings, each with its type-specific details",
+                "summary": "List the current user's bookings, one page at a time",
                 "tags": [
                     "booking"
                 ],
@@ -1312,9 +1763,129 @@
                 ],
                 "parameters": [
                     {
+                        "name": "filter",
+                        "in": "query",
+                        "description": "Which bookings: all (default), draft, confirmed, discarded, archived, visible (neither discarded nor archived) or duplicates (those that may be the same as another)",
+                        "schema": {
+                            "type": "string",
+                            "nullable": true,
+                            "default": null
+                        }
+                    },
+                    {
+                        "name": "type",
+                        "in": "query",
+                        "description": "Only bookings of this type, or all",
+                        "schema": {
+                            "type": "string",
+                            "nullable": true,
+                            "default": null
+                        }
+                    },
+                    {
+                        "name": "trip",
+                        "in": "query",
+                        "description": "Only bookings of this trip id, none for bookings without a trip, or link:<id> for the trip's bookings plus the confirmed ones without a trip",
+                        "schema": {
+                            "type": "string",
+                            "nullable": true,
+                            "default": null
+                        }
+                    },
+                    {
+                        "name": "sort",
+                        "in": "query",
+                        "description": "Order by travel (default), added, title, trip, type, provider, reference or reviewState",
+                        "schema": {
+                            "type": "string",
+                            "nullable": true,
+                            "default": null
+                        }
+                    },
+                    {
+                        "name": "direction",
+                        "in": "query",
+                        "description": "asc, desc, or for travel also smart: upcoming first, then past. Travel defaults to smart when today is given",
+                        "schema": {
+                            "type": "string",
+                            "nullable": true,
+                            "default": null
+                        }
+                    },
+                    {
+                        "name": "today",
+                        "in": "query",
+                        "description": "The user's local date as YYYY-MM-DD, required for the smart order",
+                        "schema": {
+                            "type": "string",
+                            "nullable": true,
+                            "default": null
+                        }
+                    },
+                    {
+                        "name": "from",
+                        "in": "query",
+                        "description": "With to: only bookings overlapping this range, first day as YYYY-MM-DD",
+                        "schema": {
+                            "type": "string",
+                            "nullable": true,
+                            "default": null
+                        }
+                    },
+                    {
+                        "name": "to",
+                        "in": "query",
+                        "description": "Last day of the range as YYYY-MM-DD",
+                        "schema": {
+                            "type": "string",
+                            "nullable": true,
+                            "default": null
+                        }
+                    },
+                    {
+                        "name": "details",
+                        "in": "query",
+                        "description": "Include each booking's type-specific details; only with a range",
+                        "schema": {
+                            "type": "boolean",
+                            "default": false
+                        }
+                    },
+                    {
+                        "name": "offset",
+                        "in": "query",
+                        "description": "How many bookings to skip",
+                        "schema": {
+                            "type": "integer",
+                            "format": "int64",
+                            "default": 0
+                        }
+                    },
+                    {
+                        "name": "limit",
+                        "in": "query",
+                        "description": "Page size from 1 to 500; 100 by default, 500 for a range",
+                        "schema": {
+                            "type": "integer",
+                            "format": "int64",
+                            "nullable": true,
+                            "default": null
+                        }
+                    },
+                    {
                         "name": "reviewState",
                         "in": "query",
-                        "description": "Only return bookings in this review state (draft, confirmed, discarded, archived)",
+                        "description": "Deprecated alias of filter",
+                        "schema": {
+                            "type": "string",
+                            "nullable": true,
+                            "default": null
+                        }
+                    },
+                    {
+                        "name": "q",
+                        "in": "query",
+                        "description": "Reserved for search, ignored",
                         "schema": {
                             "type": "string",
                             "nullable": true,
@@ -1354,11 +1925,36 @@
                                                     "$ref": "#/components/schemas/OCSMeta"
                                                 },
                                                 "data": {
-                                                    "type": "array",
-                                                    "items": {
-                                                        "$ref": "#/components/schemas/Booking"
-                                                    }
+                                                    "$ref": "#/components/schemas/BookingList"
                                                 }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Unknown or malformed parameter",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {}
                                             }
                                         }
                                     }
@@ -1400,7 +1996,7 @@
         "/ocs/v2.php/apps/travelmanager/api/bookings/{id}": {
             "get": {
                 "operationId": "booking-show",
-                "summary": "Get a single booking with its type-specific details",
+                "summary": "Get a booking in full, with the email it came from, its trip and the bookings it may duplicate",
                 "tags": [
                     "booking"
                 ],
@@ -1456,7 +2052,7 @@
                                                     "$ref": "#/components/schemas/OCSMeta"
                                                 },
                                                 "data": {
-                                                    "$ref": "#/components/schemas/Booking"
+                                                    "$ref": "#/components/schemas/BookingDetail"
                                                 }
                                             }
                                         }
@@ -2739,7 +3335,7 @@
         "/ocs/v2.php/apps/travelmanager/api/messages": {
             "get": {
                 "operationId": "message-index",
-                "summary": "List the messages ingested for the current user",
+                "summary": "List the messages ingested for the current user, one page at a time",
                 "tags": [
                     "message"
                 ],
@@ -2753,11 +3349,52 @@
                 ],
                 "parameters": [
                     {
-                        "name": "status",
+                        "name": "filter",
                         "in": "query",
-                        "description": "Only return messages with this status (processing, processed, failed, no_booking, dropped)",
+                        "description": "Which messages: all (default), attention (failed or dropped, not discarded), waiting (queued or processing), discarded, or one status: queued, processing, processed, failed, no_booking, dropped, related",
                         "schema": {
                             "type": "string",
+                            "nullable": true,
+                            "default": null
+                        }
+                    },
+                    {
+                        "name": "sort",
+                        "in": "query",
+                        "description": "Order by received (default), processed, attempts, subject, sender or status",
+                        "schema": {
+                            "type": "string",
+                            "nullable": true,
+                            "default": null
+                        }
+                    },
+                    {
+                        "name": "direction",
+                        "in": "query",
+                        "description": "asc or desc; dates and attempts default to desc, the rest to asc",
+                        "schema": {
+                            "type": "string",
+                            "nullable": true,
+                            "default": null
+                        }
+                    },
+                    {
+                        "name": "offset",
+                        "in": "query",
+                        "description": "How many messages to skip",
+                        "schema": {
+                            "type": "integer",
+                            "format": "int64",
+                            "default": 0
+                        }
+                    },
+                    {
+                        "name": "limit",
+                        "in": "query",
+                        "description": "Page size from 1 to 500; 100 by default",
+                        "schema": {
+                            "type": "integer",
+                            "format": "int64",
                             "nullable": true,
                             "default": null
                         }
@@ -2766,6 +3403,26 @@
                         "name": "messageId",
                         "in": "query",
                         "description": "Return only the message with this RFC Message-ID, if the user has it",
+                        "schema": {
+                            "type": "string",
+                            "nullable": true,
+                            "default": null
+                        }
+                    },
+                    {
+                        "name": "status",
+                        "in": "query",
+                        "description": "Deprecated alias of filter",
+                        "schema": {
+                            "type": "string",
+                            "nullable": true,
+                            "default": null
+                        }
+                    },
+                    {
+                        "name": "q",
+                        "in": "query",
+                        "description": "Reserved for search, ignored",
                         "schema": {
                             "type": "string",
                             "nullable": true,
@@ -2805,11 +3462,163 @@
                                                     "$ref": "#/components/schemas/OCSMeta"
                                                 },
                                                 "data": {
-                                                    "type": "array",
-                                                    "items": {
-                                                        "$ref": "#/components/schemas/Message"
-                                                    }
+                                                    "$ref": "#/components/schemas/MessageList"
                                                 }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Unknown parameter value",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Current user is not logged in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/ocs/v2.php/apps/travelmanager/api/messages/{id}": {
+            "get": {
+                "operationId": "message-show",
+                "summary": "Get a message in full, with the model's response and the bookings it is connected to",
+                "tags": [
+                    "message"
+                ],
+                "security": [
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Id of the message",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int64"
+                        }
+                    },
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Message returned",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/MessageDetail"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Message not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {}
                                             }
                                         }
                                     }
@@ -3740,10 +4549,99 @@
                 }
             }
         },
+        "/ocs/v2.php/apps/travelmanager/api/summary": {
+            "get": {
+                "operationId": "summary-index",
+                "summary": "Count the current user's bookings and messages, and what awaits attention",
+                "tags": [
+                    "summary"
+                ],
+                "security": [
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Counts returned",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/Summary"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Current user is not logged in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/ocs/v2.php/apps/travelmanager/api/trips": {
             "get": {
                 "operationId": "trip-index",
-                "summary": "List the current user's trips",
+                "summary": "List all of the current user's trips, each with the dates, types and number of its bookings",
                 "tags": [
                     "trip"
                 ],
@@ -3791,7 +4689,7 @@
                                                 "data": {
                                                     "type": "array",
                                                     "items": {
-                                                        "$ref": "#/components/schemas/Trip"
+                                                        "$ref": "#/components/schemas/TripSummary"
                                                     }
                                                 }
                                             }
@@ -3985,6 +4883,131 @@
             }
         },
         "/ocs/v2.php/apps/travelmanager/api/trips/{id}": {
+            "get": {
+                "operationId": "trip-show",
+                "summary": "Get a trip with its bookings in travel order",
+                "tags": [
+                    "trip"
+                ],
+                "security": [
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Id of the trip",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int64"
+                        }
+                    },
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Trip returned",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/TripDetail"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Trip not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Current user is not logged in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
             "put": {
                 "operationId": "trip-update",
                 "summary": "Update a trip",
@@ -4329,6 +5352,10 @@
         {
             "name": "settings",
             "description": "Reads/writes the current user's Travel Manager settings. The IMAP password is write-only over the API (stored via ICredentialsManager, never returned)."
+        },
+        {
+            "name": "summary",
+            "description": "The counts the navigation and the filters show. Their own endpoint because the client only holds the pages it has loaded, and cannot count the rest."
         }
     ]
 }

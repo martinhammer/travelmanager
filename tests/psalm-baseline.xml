@@ -186,6 +186,11 @@
       <code><![CDATA[Version2600Date20261110000000]]></code>
     </UnusedClass>
   </file>
+  <file src="lib/Migration/Version2700Date20261220000000.php">
+    <UnusedClass>
+      <code><![CDATA[Version2700Date20261220000000]]></code>
+    </UnusedClass>
+  </file>
   <file src="lib/Service/AttachmentService.php">
     <PossiblyUnusedMethod>
       <code><![CDATA[__construct]]></code>

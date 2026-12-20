@@ -9,7 +9,7 @@ paths:
 ```
 App.vue              shell only: nav, which view is showing, the detail panel
 ├─ NavCounter.vue    one nav row's count: lozenge for the queue, muted total
-├─ RefreshButton.vue re-read everything: nav header (wide) or each toolbar (phone)
+├─ RefreshButton.vue re-read what is on screen: nav header (wide) or each toolbar (phone)
 ├─ CalendarView.vue  the month grid, its toolbar and month summary
 │   └─ CalendarBar.vue    one trip/booking bar: its icon, colour and draft cue
 ├─ BookingsView.vue  grid only — no dialogs, no actions
@@ -23,11 +23,15 @@ App.vue              shell only: nav, which view is showing, the detail panel
 
 grid.css        the look every list grid shares (see `.claude/rules/grid.md`)
 calendar.css    the month grid's own look, shared by the two calendar SFCs
-store.ts        bookings / trips / messages / loading / reload + derived counts
+store.ts        summary, trips, the two list windows, the calendar's range, the
+                open detail, reload()
+useListView.ts  ties a list window to its view's filters and to reload()
+ListFooter.vue  "Showing X of Y", Load more, and useLoadMore.ts (scroll loading)
 navigation.ts   the route, open/close/back, hash + history plumbing
 dialogs.ts      which dialog is open, on what, and the openX() calls
 labels.ts       how the domain is worded
-grid.ts messages.ts bookings.ts trips.ts detail.ts calendar.ts backup.ts latest.ts   pure, unit-tested
+grid.ts messages.ts bookings.ts trips.ts detail.ts calendar.ts backup.ts latest.ts
+listWindow.ts calendarRange.ts detailLoader.ts useLoadMore.ts   pure or Vue-only, unit-tested
 ```
 
 Adding the fourth view (the calendar) cost exactly what that promised: one nav
@@ -40,11 +44,21 @@ module and its stylesheet). Hold a fifth to the same bar.
 `grid-column`/`grid-row`, so both files have to agree about the same element.
 
 - **`store.ts` holds module-level refs**, not provide/inject or prop threading.
-  Every view, the sidebar and most dialogs need the same three collections and
-  the same `reload()`. Safe because the app mounts once; revisit if that changes.
+  The views, the sidebar and the dialogs share them and the same `reload()`. Safe because the app mounts once; revisit if that changes.
   **Only the latest `reload()` writes** (`latestOnly` in `latest.ts`): two
   actions in a row start two, and the older response settling last used to
   replace the newer list.
+- **Nothing holds every booking or message** (2026-12-20, "Lists are paged on the
+  server"). A view shows a `ListWindow`; a count, or a question about *all* rows,
+  comes from the server (`summary`, a flag on the row, a detail endpoint), never
+  from `items.value`. `reload()` re-reads the summary, the trips, whatever the
+  mounted view registered through `useViewRefresh`, and the open detail. The link
+  dialog has a window of its own and refreshes it after each link.
+- **The sidebar loads its own record** (`detailLoader.ts`), so `navigation.ts`
+  knows nothing of the store: whoever follows a link passes the caption for the
+  way back.
+- **A Messages row fetches its full message when it is opened**, for the model's
+  response and the duplicate notice; the list row only says `hasResponse`.
 - **A button that writes is disabled from the click until its request returns**
   (2026-11-12, review item 15): the delete and trip dialogs, the sidebar's
   Actions and "Not a duplicate", and Retry/Discard per Messages row. Set the flag
@@ -70,14 +84,16 @@ module and its stylesheet). Hold a fifth to the same bar.
   be handled once it stopped being fresh: a remembered booking type whose last
   booking is gone is reset (the chip that would clear it is hidden below two
   types), and **opening a record a remembered filter hides clears that filter**,
-  in all three lists (a `watch` on `route.detail`). It fires on *opening* — from
-  a row, a link in the panel or another view — and never on a data change:
-  confirming a draft while filtered to Drafts must not throw the queue back to
-  All after every confirm. For Messages it also has to run before
-  `revealRoutedMessage`, since the row is the only place an email's prompt and
-  response are shown. All filtering/sorting is client-side and pure
-  (`sortBookings`/`filterBookings`, `sortMessages`/`filterMessagesByStatus`,
-  `sortTrips`/`filterTripsByPeriod`/`tripRows`, shared helpers in `src/grid.ts`).
+  in all three lists. It fires on *opening*, never on a data change: confirming a
+  draft while filtered to Drafts must not throw the queue back to All. Trips asks
+  its own rows; Bookings and Messages compare the record the panel loaded
+  (`useOpenedRecord`, `passesReviewFilter`, `passesMessageFilter`, which must
+  match the server's filters). For Messages it runs before `revealRoutedMessage`,
+  since the row is the only place an email's prompt and response are shown. A row
+  further down than the loaded ones stays out of sight. Trips filter and sort on
+  the client, pure (`sortTrips`/`filterTripsByPeriod`/`tripRows`); the other two
+  on the server (`BookingMapper`/`ProcessedMessageMapper`, tested in
+  `tests/integration/Db`).
 
 ## Gotchas
 

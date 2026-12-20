@@ -1,14 +1,11 @@
-import { computed, ref, watch } from 'vue'
-import type { Booking, Message, Trip } from './api'
-import { findMessageBySourceId } from './api'
+import { computed, ref } from 'vue'
 import type { BookingSort, BookingSortDirection } from './bookings'
 import { monthOf } from './calendar'
 import type { SortDirection } from './grid'
 import type { MessageSort } from './messages'
 import type { TripSort, TripSortDirection } from './trips'
 import type { DetailType, Route } from './detail'
-import { byId, detailLabel, detailRoute, formatRoute, keepsView, matchRoute, parseRoute } from './detail'
-import { bookings, messages, trips } from './store'
+import { detailRoute, formatRoute, keepsView, matchRoute, parseRoute } from './detail'
 
 /**
  * What is open, and how to move between things.
@@ -92,17 +89,6 @@ export const navigate = (next: Route, fromLabel: string | null = null): void => 
 const within = (type: DetailType): Route['view'] | null =>
 	keepsView(route.value.view, type) ? route.value.view : null
 
-const entitiesFor = (type: DetailType): (Booking | Trip | Message)[] => {
-	switch (type) {
-	case 'booking':
-		return bookings.value
-	case 'trip':
-		return trips.value
-	case 'message':
-		return messages.value
-	}
-}
-
 /**
  * Open one thing in the detail panel **from a row or a calendar bar**, discarding
  * any trail.
@@ -124,12 +110,9 @@ export const openDetail = (type: DetailType, id: number): void => {
  * way back to where the link was followed from.
  * @param type the kind of entity
  * @param id its id
+ * @param from what the place being left is called, or null to offer no way back
  */
-export const openLinked = (type: DetailType, id: number): void => {
-	// Name the place being left, so the panel can offer a way back to it.
-	const current = route.value.detail
-	const item = current === null ? null : byId(entitiesFor(current.type), current.id)
-	const from = current === null || item === null ? null : detailLabel(current.type, item)
+export const openLinked = (type: DetailType, id: number, from: string | null): void => {
 	navigate(detailRoute(type, id, within(type)), from)
 	backLabel.value = from
 }
@@ -164,35 +147,6 @@ export const goBack = (): void => window.history.back()
  */
 export const isOpen = (type: DetailType, id: number): boolean =>
 	route.value.detail?.type === type && route.value.detail.id === id
-
-/**
- * A booking's source email may predate the message list's page (it caps at 200),
- * in which case the trail back would silently vanish. Fetch that one message and
- * fold it into the loaded set.
- */
-export const ensureSourceMessage = async (): Promise<void> => {
-	const detail = route.value.detail
-	if (detail?.type !== 'booking') {
-		return
-	}
-	const booking = byId(bookings.value, detail.id)
-	const sourceId = booking?.sourceMessageId
-	if (!sourceId || messages.value.some((m) => m.messageId === sourceId)) {
-		return
-	}
-	try {
-		const found = await findMessageBySourceId(sourceId)
-		// Checked again: a reload during the await may have brought it in, and
-		// appending it then would list one message twice.
-		if (found !== null && !messages.value.some((m) => m.id === found.id)) {
-			messages.value = [...messages.value, found]
-		}
-	} catch (e) {
-		// Best-effort: the panel simply does not offer the source link.
-	}
-}
-
-watch(() => route.value.detail, ensureSourceMessage)
 
 // The browser's Back and Forward move the route, and carry the back button's
 // caption with them — history.state survives both, a ref would not.

@@ -26,6 +26,8 @@ one-line form of each is in `CLAUDE.md`. Add new entries here, dated.
 - Refresh re-reads, and sits in the navigation
 - Toolbar controls on narrow widths
 - Create buttons are "New X" with a Plus icon
+- Lists are paged on the server
+- The mailbox is read with a UID cursor, at the user's interval
 
 These resolve the brief's V1–V10. Several **override** the original brief; the
 code follows the overrides.
@@ -269,8 +271,8 @@ code follows the overrides.
     failed quietly for three: the hub saw both spokes and neither spoke saw the
     other, and dismissing from the hub dissolved a relationship between two
     bookings nobody had adjudicated. With a group id every member sees every
-    other (`possibleDuplicates` in `src/bookings.ts` is now just "same group, not
-    me"), and one member leaving disturbs nothing else.
+    other (`BookingMapper::findLiveGroupMembers`: same group, not
+    me), and one member leaving disturbs nothing else.
   - **Joining a group writes to an existing booking.** The one field an incoming
     email may set on a row it did not create — `duplicateGroupFor` names the
     group after the older booking and stamps it on both, because a flag only one
@@ -287,7 +289,7 @@ code follows the overrides.
   - **Discarded and archived hide the flag rather than clear it.** You have
     already decided about that booking, so there is nothing left to check — but
     restoring it brings the flag back, which is what a soft state is for. Hiding
-    is a filter in `possibleDuplicates`, not a write.
+    is a filter in the query, not a write.
   - **"Not a duplicate" is the permanent answer, and it acts on a row** (`DELETE
     /api/bookings/{id}/duplicate` → `BookingService::leaveDuplicateGroup`, where
     `{id}` is the booking *listed in the row*, not the card you are on). With
@@ -327,9 +329,10 @@ code follows the overrides.
       signal. So it goes where this month's outstanding work already lives: a
       `{n} possible duplicate(s)` button beside `{n} draft(s) to review`, opening
       the earliest (`firstDuplicate`, extracted alongside `firstDraft` over a
-      shared `earliest`). `CalendarItem.duplicate` is passed in rather than read
-      off the booking, since the rule involves every *other* booking.
-    - **`hasPossibleDuplicate` delegates to `possibleDuplicates`** rather than
+      shared `earliest`). `CalendarItem.duplicate` is the row's
+      `hasPossibleDuplicate`, which the server works out, since the rule involves
+      every *other* booking.
+    - **`hasPossibleDuplicate` looks for a live partner** rather than
       testing `duplicateGroupId`: a group whose only other member you discarded
       still leaves an id on the row, and a mark with nothing left to compare
       against is a task the user cannot finish. It is asked against the **whole**
@@ -340,7 +343,7 @@ code follows the overrides.
       the nav is the one place a number costs attention on every screen.
   - **The Messages row banner shows on every email of a group**, derived from
     that run's booking having a partner left to compare with
-    (`messageNotices(message, created, allBookings)` → `hasPossibleDuplicate`,
+    (`messageNotices(message, created)` → `hasPossibleDuplicate`,
     the Bookings grid's rule), not from the message's own columns. It used to
     test the group id alone, so it outlived the comparison: once the other
     booking was discarded or archived the id stayed, the sidebar listed nobody,
@@ -399,10 +402,10 @@ code follows the overrides.
     filing one would feed unreviewed guesses into the trip's derived dates and
     type lozenges (which are computed from its bookings — see `tripRows`).
     Enforced in `BookingService::assignBookingToTrip` (400, not a silent no-op)
-    and mirrored in the pool `linkDialogBookings`/`unassignedBookings` offer.
+    and mirrored in the pool `GET /api/bookings?trip=link:<id>` offers.
     Two deliberate exceptions:
     - **Unlinking (`tripId = null`) is allowed from any state**, and
-      `linkDialogBookings` keeps an already-linked booking listed whatever its
+      that list keeps an already-linked booking listed whatever its
       state. A booking linked while confirmed and later restored to draft would
       otherwise be stranded on the trip with no way out of it.
     - Drafts still *reach* a trip, through the picker attached to confirming
@@ -493,7 +496,7 @@ code follows the overrides.
     means "this wants something from you" — and the row mutes (`tm-muted`, the
     class discarded bookings already use) rather than hiding, because the ledger
     records what happened.
-  - **`unresolved()` is deliberately not `needsAttention()`.** It tests the
+  - **`unresolved()` is deliberately not the server's `attention` filter.** It tests the
     status alone, so it stays true after a discard — otherwise the button that
     undoes the action would disappear along with the action. It is also what
     keeps the button off rows that never asked for anything.
@@ -578,12 +581,11 @@ code follows the overrides.
     as needing attention, and carries a notice saying *why* it waits — a queued
     row with no reason reads as stuck. The activity log says which limit is
     holding work back.
-  - **Still open: the read window.** `fetchRecent` still reads only the newest
-    `rate_limit_per_run` messages by sequence number, with no cursor — anything
-    older on first enrolment, or any burst larger than that between runs, is
-    never seen. `messages.imap_uid`/`uid_validity` are stored and unread; a UID
-    high-water mark is the planned fix, and this queue is what makes reading
-    everything safe.
+  - **The read window** (open until 2026-12-20). `fetchRecent` read only the
+    newest `rate_limit_per_run` messages by sequence number, with no cursor, so
+    older mail on first enrolment and any burst larger than that between runs
+    were never seen. Settled by "The mailbox is read with a UID cursor" below;
+    this queue is what makes reading everything safe.
 - **Backup and restore is one user's data in one versioned JSON file** (2026-11-05).
   Personal settings → *Backup & restore*, `GET /api/backup/export`, `POST
   /api/backup/preview` (writes nothing) and `POST /api/backup/import`. Importing
@@ -832,3 +834,82 @@ code follows the overrides.
   became "New trip", with `Plus.vue` in the icon slot and no typed "+". Nextcloud's
   apps do the same (Notes "New note", Contacts "New contact"; Deck "Add …"), and
   it matches the dialog it opens, already titled "New trip".
+- **Lists are paged on the server** (2026-12-20, spec `docs/paging-spec.md`,
+  roadmap #17). Messages silently stopped at 200 rows, so its
+  filters and the "needs attention" counter were wrong past that, each row
+  carried up to 20 000 characters of `lastResponse`, and Bookings shipped every
+  row's `details`. With the UID cursor reading whole mailboxes, the client can
+  no longer hold every collection. Consequences:
+  - **The server filters, sorts, counts and pages** Messages and Bookings
+    (`{items, total, offset, limit}`); the client holds a window of rows, not
+    the collection. Navigation counters and the offered type filters come from
+    `GET /api/summary`.
+  - **Offset paging with the client dropping repeated ids**, not keyset cursors:
+    eight sort columns, some computed, over a per-user list of a few thousand
+    rows do not justify keyset code. Every order ends with `id`.
+  - **Long lists load as you scroll** (Martin, 2026-12-20), as Files and Mail
+    do, with "Showing X of Y" underneath and a "Load more" button kept for
+    keyboard and screen-reader users.
+  - **Bulky columns are fetched for one record, never for a list:**
+    `lastResponse` joins `bodyText` behind a per-message request, `details`
+    comes only with a single booking or a calendar range.
+  - **The sidebar loads its own record and relations** by id, so a deep link no
+    longer depends on the row being loaded.
+  - **Message status sorts by a fixed pipeline rank** (attention, waiting,
+    settled), not by the translated label, which the server cannot see.
+  - **Trips are not paged.** They stay one slim list with server-derived span,
+    type lozenges and booking count, sorted and filtered on the client.
+  - **Anything "from today" takes the client's local date as a parameter**, so
+    the server never guesses a timezone (times stay wall-clock).
+  - **Refresh re-reads what is on screen**: the summary, the trips, the open
+    view's loaded rows (up to 500) and the open detail.
+  - **The sentinel has height instead of the observer a `rootMargin`**: Nextcloud's
+    content area scrolls inside the page, and a margin on the viewport does not
+    reach past that scroll container, so pages loaded only at the very end.
+  - **Dates are compared as datetimes between day bounds, not with `SUBSTR`**,
+    which PostgreSQL does not have for timestamps and which no index serves.
+  - **Opening a record still clears the filter that hides it**, in all three lists
+    (Martin, 2026-12-20; the spec had dropped it for Bookings and Messages). A
+    message's raw text, model response, Retry and Discard are only in its row.
+    The rows cannot tell a hidden record from one further down, so the record the
+    panel loads is compared with the filter (`useOpenedRecord`). A row further
+    down than the loaded ones is still not fetched.
+  - **Titles sort as stored**, so one with a leftover HTML entity can be a little
+    off its place. The client used to decode before sorting.
+  - **The queries are tested against a real database**
+    (`tests/integration/Db`), on SQLite, MySQL and PostgreSQL in CI. The rules
+    they replaced were pure functions with unit tests; mocks would test nothing.
+- **The mailbox is read with a UID cursor, at the user's interval** (2026-12-20,
+  spec `docs/mailbox-cursor-spec.md`, roadmap #1, closes code review item 7; to
+  be implemented). Consequences:
+  - **A per-user cursor** (`cursor_*` in user config, never in a backup): the
+    highest UID such that every UID at or below it is settled. It only moves
+    over a contiguous settled prefix, so nothing above it is skipped. A UID that
+    fails three runs in a row becomes a `failed`/`read` ledger row (no body, can
+    be discarded) and the cursor passes it, so one bad email never stops the
+    mailbox (review item 3).
+  - **Envelope before body.** Known mail is recognised by Message-ID from the
+    envelope and never downloaded; an up-to-date mailbox costs one `STATUS`.
+    This is what makes a full read from UID 0 cheap, and so the same path serves
+    first enrolment, existing users, a UIDVALIDITY reset and a changed mailbox.
+  - **First read: everything in the mailbox** (Martin, 2026-12-20): the
+    mailbox is dedicated to travel, so it holds little else, and history feeds
+    the stats (#12). Paced by the queue, with back-pressure: no new mail is stored while
+    the user has 100 or more `queued` rows.
+  - **Existing users are moved over with no gaps** by the same START path: the
+    first run after upgrade reads from UID 0, skips the ledger, and queues only
+    what the old window missed. That missed older mail reaches the model after
+    newer mail already processed, a one-time exception to oldest-first;
+    `BookingMatcher` marks such an email `related` where it matches.
+  - **UIDVALIDITY change = read again from 0, known mail skipped.** A message
+    without a `Message-ID` header (synthetic key from UIDVALIDITY and UID) is
+    read twice in that case; accepted.
+  - **The check interval works.** The dispatcher ticks every 5 minutes and
+    dispatches a user only when `ReadSchedule::isDue`: at their interval (5–1440
+    minutes, one minute of slack for cron jitter), or every tick while catching
+    up on a known backlog. `last_read_at` is written when a read starts, so a
+    failing server is not dialled every tick.
+  - **Wiping the ledger resets the cursor** ("Wipe my data", replace import), or
+    that mail would never be read again.
+  - IMAP stays strictly read-only, and still uses no SEARCH or SORT.
+  - Add a one-line invariant to `CLAUDE.md` when this ships.

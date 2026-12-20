@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import type { Booking, Trip } from './api'
+import type { BookingBase, Trip } from './api'
 
 /**
  * Which dialog is open, and on what.
@@ -15,11 +15,11 @@ import type { Booking, Trip } from './api'
 
 /** Confirming a draft, or re-filing a confirmed booking. */
 export const tripPickerOpen = ref(false)
-export const tripPickerTarget = ref<Booking | null>(null)
+export const tripPickerTarget = ref<BookingBase | null>(null)
 
 /** Permanent deletion of a discarded/archived booking. */
 export const deleteBookingOpen = ref(false)
-export const deleteBookingTarget = ref<Booking | null>(null)
+export const deleteBookingTarget = ref<BookingBase | null>(null)
 
 /** New trip when the target is null, rename when it is set. */
 export const tripEditorOpen = ref(false)
@@ -35,7 +35,7 @@ export const deleteTripTarget = ref<Trip | null>(null)
 /**
  * @param booking the booking to file
  */
-export const openTripPicker = (booking: Booking): void => {
+export const openTripPicker = (booking: BookingBase): void => {
 	tripPickerTarget.value = booking
 	tripPickerOpen.value = true
 }
@@ -43,7 +43,7 @@ export const openTripPicker = (booking: Booking): void => {
 /**
  * @param booking the booking to delete for good
  */
-export const askDeleteBooking = (booking: Booking): void => {
+export const askDeleteBooking = (booking: BookingBase): void => {
 	deleteBookingTarget.value = booking
 	deleteBookingOpen.value = true
 }

@@ -84,7 +84,12 @@ Key classes (all under `OCA\TravelManager`, `lib/`):
   `body_text` (body + one section per PDF, under the budget). See `docs/decisions.md`.
 - `BackgroundJob/DispatcherJob`, `BackgroundJob/UserIngestionJob`.
 - `Listener/TaskSuccessfulListener`, `Listener/TaskFailedListener`.
-- `Controller/{Booking,Message,Trip,Settings,Admin,Dev,Backup}Controller`; `Settings/*`.
+- `Controller/{Booking,Message,Trip,Summary,Settings,Admin,Dev,Backup}Controller`; `Settings/*`.
+- **Lists:** `Service/ListQuery` (pure) reads and checks the list parameters into
+  `Dto/{Booking,Message}ListQuery`; `BookingMapper::findPage`/`countMatching` and
+  their `ProcessedMessageMapper` namesakes turn those into SQL and return
+  `Dto/*Summary` rows without the bulky columns. A single record, with
+  everything it links to, comes from the `show` endpoints.
 - `Service/BackupFormat` + `Service/BackupImportPlanner` — **pure, dependency-free**
   validation of a backup file and the decision of what to write from it;
   `Service/BackupService` does the I/O. See `docs/decisions.md`.

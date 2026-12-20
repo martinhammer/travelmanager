@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcColorPicker from '@nextcloud/vue/components/NcColorPicker'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
@@ -7,9 +7,11 @@ import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwit
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
-import { assignBookingToTrip, createTrip, deleteBooking, deleteTrip, updateTrip } from './api'
+import type { BookingListParams, BookingSummary, TripType } from './api'
+import { assignBookingToTrip, createTrip, deleteBooking, deleteTrip, listBookings, updateTrip } from './api'
+import ListFooter from './ListFooter.vue'
 import TripPickerDialog from './TripPickerDialog.vue'
-import { decodeHtmlEntities, linkDialogBookings } from './bookings'
+import { bookingListParams, decodeHtmlEntities } from './bookings'
 import { refusalMessage } from './backup'
 import {
 	deleteBookingOpen,
@@ -24,10 +26,10 @@ import {
 	tripPickerTarget,
 } from './dialogs'
 import { bookingLabel, bookingMeta, tripLabel, tripTypeLabel } from './labels'
-import type { TripType } from './api'
 import { TRIP_TYPES } from './trips'
 import { closeDetail, isOpen } from './navigation'
-import { bookings, reload } from './store'
+import { createListWindow } from './listWindow'
+import { reload, reportFailure } from './store'
 
 /**
  * Every dialog in the app, rendered once by the shell.
@@ -126,8 +128,27 @@ const submitTrip = async () => {
 
 // --- trip: linking ---------------------------------------------------------
 
-const linkCandidates = computed(() =>
-	linkTarget.value ? linkDialogBookings(bookings.value, linkTarget.value.id) : [])
+// The trip's own bookings, listed so they can be taken out again, and the
+// confirmed ones that belong to no trip. Only a confirmed booking can be linked:
+// a trip groups travel the user has decided is real.
+const linkWindow = createListWindow<BookingSummary, BookingListParams>(listBookings)
+const { items: linkCandidates, loading: linkLoading } = linkWindow
+
+watch(linkOpen, (open) => {
+	if (open && linkTarget.value !== null) {
+		// Not the rows of whichever trip was open last.
+		linkCandidates.value = []
+		reportFailure(linkWindow.loadFirst(bookingListParams({
+			trip: `link:${linkTarget.value.id}`,
+			sort: 'travel',
+			direction: 'smart',
+		})))
+	}
+})
+
+const reloadWithLinks = async (): Promise<void> => {
+	await Promise.all([reload(), reportFailure(linkWindow.refreshWindow())])
+}
 
 const onLink = async (bookingId: number) => {
 	if (linkTarget.value === null) {
@@ -135,7 +156,7 @@ const onLink = async (bookingId: number) => {
 	}
 	try {
 		await assignBookingToTrip(bookingId, linkTarget.value.id)
-		await reload()
+		await reloadWithLinks()
 	} catch (e) {
 		showError(t('travelmanager', 'Could not link the booking'))
 	}
@@ -144,7 +165,7 @@ const onLink = async (bookingId: number) => {
 const onUnlink = async (bookingId: number) => {
 	try {
 		await assignBookingToTrip(bookingId, null)
-		await reload()
+		await reloadWithLinks()
 	} catch (e) {
 		showError(t('travelmanager', 'Could not unlink the booking'))
 	}
@@ -275,7 +296,7 @@ const confirmDeleteTrip = async () => {
 			<p v-if="linkTarget" class="tm-empty">
 				{{ t('travelmanager', 'Linking to') }} “<strong>{{ tripLabel(linkTarget) }}</strong>”.
 			</p>
-			<p v-if="linkCandidates.length === 0" class="tm-empty">
+			<p v-if="!linkLoading && linkCandidates.length === 0" class="tm-empty">
 				{{ t('travelmanager', 'No bookings to show here.') }}
 			</p>
 			<ul v-else class="tm-list">
@@ -292,6 +313,7 @@ const confirmDeleteTrip = async () => {
 					</NcButton>
 				</li>
 			</ul>
+			<ListFooter :list="linkWindow" />
 			<template #actions>
 				<NcButton variant="primary" @click="linkOpen = false">
 					{{ t('travelmanager', 'Done') }}

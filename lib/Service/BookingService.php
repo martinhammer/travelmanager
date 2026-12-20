@@ -10,10 +10,14 @@ use OCA\TravelManager\Db\ColumnText;
 use OCA\TravelManager\Db\Trip;
 use OCA\TravelManager\Db\TripMapper;
 use OCA\TravelManager\Service\Dto\AppliedExtraction;
+use OCA\TravelManager\Service\Dto\BookingListQuery;
 use OCA\TravelManager\Service\Dto\BookingMatch;
+use OCA\TravelManager\Service\Dto\BookingSummary;
 use OCA\TravelManager\Service\Dto\ExtractedBooking;
 use OCA\TravelManager\Service\Dto\MatchCandidate;
 use OCA\TravelManager\Service\Dto\RelatedBooking;
+use OCA\TravelManager\Service\Dto\TripFacts;
+use OCA\TravelManager\Service\Dto\TripSummary;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IDBConnection;
@@ -236,13 +240,68 @@ class BookingService {
 	/* --------------------------------------------------------------- reads */
 
 	/**
-	 * @return Booking[]
+	 * One page of bookings, and how many match in all.
+	 *
+	 * @return array{items: list<BookingSummary>, total: int}
 	 */
-	public function listBookings(string $userId, ?string $reviewState = null): array {
-		if ($reviewState !== null) {
-			return $this->bookingMapper->findByReviewState($userId, $reviewState);
+	public function listBookings(string $userId, BookingListQuery $query): array {
+		return [
+			'items' => $this->bookingMapper->findPage($userId, $query),
+			'total' => $this->bookingMapper->countMatching($userId, $query),
+		];
+	}
+
+	public function countBookings(string $userId, string $filter): int {
+		return $this->bookingMapper->countMatching($userId, new BookingListQuery($filter));
+	}
+
+	/**
+	 * @return list<string>
+	 */
+	public function bookingTypes(string $userId): array {
+		return $this->bookingMapper->findTypes($userId);
+	}
+
+	/**
+	 * @return list<BookingSummary>
+	 */
+	public function bookingsFromMessage(string $userId, string $messageId): array {
+		return $this->bookingMapper->findSummariesBySourceMessage($userId, $messageId);
+	}
+
+	/**
+	 * @param list<int> $ids
+	 * @return list<BookingSummary> those that still exist
+	 */
+	public function bookingsByIds(string $userId, array $ids): array {
+		return $this->bookingMapper->findSummariesByIds($userId, $ids);
+	}
+
+	/**
+	 * The other live bookings these may be the same as. A booking the user has
+	 * put away is compared with nothing: the question is answered.
+	 *
+	 * @param list<Booking> $bookings
+	 * @return list<BookingSummary>
+	 */
+	public function possibleDuplicates(string $userId, array $bookings): array {
+		/** @var array<int, list<int>> $askedByGroup */
+		$askedByGroup = [];
+		foreach ($bookings as $booking) {
+			$group = $booking->getDuplicateGroupId();
+			if ($group !== null && !in_array($booking->getReviewState(), [Booking::REVIEW_DISCARDED, Booking::REVIEW_ARCHIVED], true)) {
+				$askedByGroup[$group][] = $booking->getId();
+			}
 		}
-		return $this->bookingMapper->findAllForUser($userId);
+		// A booking is not its own duplicate, but two of those asked about can be
+		// each other's, and then both belong in the answer.
+		$alone = [];
+		foreach ($askedByGroup as $ids) {
+			if (count($ids) === 1) {
+				$alone[] = $ids[0];
+			}
+		}
+		return $this->bookingMapper->findLiveGroupMembers($userId, array_keys($askedByGroup), $alone);
 	}
 
 	public function getBooking(string $userId, int $bookingId): Booking {
@@ -399,10 +458,29 @@ class BookingService {
 	/* ------------------------------------------------------------- trips */
 
 	/**
-	 * @return Trip[]
+	 * @return list<TripSummary>
 	 */
 	public function listTrips(string $userId): array {
-		return $this->tripMapper->findAllForUser($userId);
+		$facts = $this->bookingMapper->findTripFacts($userId);
+		return array_values(array_map(
+			static fn (Trip $trip): TripSummary => new TripSummary($trip, $facts[$trip->getId()] ?? new TripFacts()),
+			$this->tripMapper->findAllForUser($userId),
+		));
+	}
+
+	/**
+	 * @throws DoesNotExistException when the trip is not the user's
+	 */
+	public function getTrip(string $userId, int $tripId): TripSummary {
+		$trip = $this->tripMapper->find($tripId, $userId);
+		return new TripSummary($trip, $this->bookingMapper->findTripFacts($userId, $tripId)[$tripId] ?? new TripFacts());
+	}
+
+	/**
+	 * @return list<BookingSummary> in travel order
+	 */
+	public function bookingsOfTrip(string $userId, int $tripId): array {
+		return $this->bookingMapper->findSummariesByTrip($userId, $tripId);
 	}
 
 	/**

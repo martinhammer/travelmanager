@@ -1,4 +1,4 @@
-import type { Booking, JourneySegment, ReviewState } from './api'
+import type { CalendarBooking, JourneySegment, ReviewState } from './api'
 import type { TripRow } from './trips'
 import { localDate } from './grid'
 
@@ -277,10 +277,8 @@ export interface CalendarItem extends Spanning {
 	color: string | null
 	label: string
 	/**
-	 * It has at least one other live booking it may be the same as. Passed in
-	 * rather than read off the booking, because the rule involves *every other*
-	 * booking (a group whose only other member was discarded no longer counts) —
-	 * see hasPossibleDuplicate. Always false for trips.
+	 * It has at least one other live booking it may be the same as, on any
+	 * day and whether or not it is shown here. Always false for trips.
 	 */
 	duplicate: boolean
 }
@@ -315,7 +313,7 @@ const SEGMENTED_TYPES = ['flight', 'train', 'bus']
 // One bar per leg, or [] when this is not a journey we can break up.
 // Anchored on departureLocal, the same field the extraction validates a segment
 // by, so a leg that survived extraction can always be placed.
-const legItems = (booking: Booking, label: string, color: string | null, duplicate: boolean): CalendarItem[] => {
+const legItems = (booking: CalendarBooking, label: string, color: string | null): CalendarItem[] => {
 	if (!SEGMENTED_TYPES.includes(booking.type)) {
 		return []
 	}
@@ -328,7 +326,7 @@ const legItems = (booking: Booking, label: string, color: string | null, duplica
 		const arrival = (seg.arrivalLocal ?? '').slice(0, 10)
 		return [{
 			kind: 'booking' as const,
-			duplicate,
+			duplicate: booking.hasPossibleDuplicate,
 			id: booking.id,
 			key: `booking-${booking.id}-${index}`,
 			type: booking.type,
@@ -362,15 +360,13 @@ const legItems = (booking: Booking, label: string, color: string | null, duplica
  * @param booking the booking to place
  * @param label its already-worded title, used when a leg cannot name itself
  * @param color its trip's colour, or null to use the booking-type palette
- * @param duplicate whether it still has another booking to be compared with
  */
 export const bookingItems = (
-	booking: Booking,
+	booking: CalendarBooking,
 	label: string,
 	color: string | null = null,
-	duplicate = false,
 ): CalendarItem[] => {
-	const legs = legItems(booking, label, color, duplicate)
+	const legs = legItems(booking, label, color)
 	if (legs.length > 0) {
 		return legs
 	}
@@ -382,7 +378,7 @@ export const bookingItems = (
 	const end = (booking.endDate ?? '').slice(0, 10)
 	return [{
 		kind: 'booking',
-		duplicate,
+		duplicate: booking.hasPossibleDuplicate,
 		id: booking.id,
 		key: `booking-${booking.id}`,
 		type: booking.type,
@@ -426,19 +422,6 @@ export const tripItem = (row: TripRow, label: string): CalendarItem | null => {
 		end: end > start ? end : start,
 	}
 }
-
-/** Review states the calendar leaves out unless asked to show everything. */
-export const HIDDEN_REVIEW_STATES: ReviewState[] = ['discarded', 'archived']
-
-/**
- * The bookings the calendar draws. Discarded and archived are soft states whose
- * rows survive, but they are not travel you are doing — they would take lanes
- * from the bookings you are.
- * @param items every booking
- * @param showAll true to include discarded and archived as well
- */
-export const calendarBookings = (items: Booking[], showAll: boolean): Booking[] =>
-	showAll ? items : items.filter((item) => !HIDDEN_REVIEW_STATES.includes(item.reviewState))
 
 /**
  * Drawing order, which is also lane priority: trips first so the grouping reads

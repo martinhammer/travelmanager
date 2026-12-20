@@ -79,6 +79,21 @@ class ProcessedMessage extends Entity implements \JsonSerializable {
 	public const STATUS_RELATED = 'related';
 
 	/**
+	 * Every status in the order a list sorted by status shows them: what needs
+	 * the user, then what is still on its way, then what is settled. The labels
+	 * on screen are translated, so the server cannot sort by those.
+	 */
+	public const STATUS_ORDER = [
+		self::STATUS_FAILED,
+		self::STATUS_DROPPED,
+		self::STATUS_QUEUED,
+		self::STATUS_PROCESSING,
+		self::STATUS_RELATED,
+		self::STATUS_NO_BOOKING,
+		self::STATUS_PROCESSED,
+	];
+
+	/**
 	 * Why the last attempt failed. Retrying a provider/transport failure
 	 * verbatim usually works; retrying a validation failure is a coin flip, and
 	 * the real fix is normally the prompt.
@@ -152,6 +167,15 @@ class ProcessedMessage extends Entity implements \JsonSerializable {
 	}
 
 	/**
+	 * @return list<int>
+	 */
+	public function relatedBookingIdList(): array {
+		return $this->relatedBookingIds === null || $this->relatedBookingIds === ''
+			? []
+			: array_values(array_map('intval', array_filter(explode(',', $this->relatedBookingIds))));
+	}
+
+	/**
 	 * @return TravelManagerMessage
 	 */
 	public function jsonSerialize(): array {
@@ -166,9 +190,7 @@ class ProcessedMessage extends Entity implements \JsonSerializable {
 			'issueReasons' => $this->issueReasons === null || $this->issueReasons === ''
 				? []
 				: array_values(array_filter(explode(',', $this->issueReasons))),
-			'relatedBookingIds' => $this->relatedBookingIds === null || $this->relatedBookingIds === ''
-				? []
-				: array_values(array_map('intval', array_filter(explode(',', $this->relatedBookingIds)))),
+			'relatedBookingIds' => $this->relatedBookingIdList(),
 			'error' => $this->error,
 			'lastResponse' => $this->lastResponse,
 			'attempts' => $this->attempts,

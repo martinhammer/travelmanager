@@ -387,6 +387,10 @@
         {
             "name": "settings",
             "description": "Reads/writes the current user's Travel Manager settings. The IMAP password is write-only over the API (stored via ICredentialsManager, never returned)."
+        },
+        {
+            "name": "summary",
+            "description": "The counts the navigation and the filters show. Their own endpoint because the client only holds the pages it has loaded, and cannot count the rest."
         }
     ]
 }

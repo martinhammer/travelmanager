@@ -52,6 +52,9 @@ Each names its entry in `docs/decisions.md`. Do not break one without a new deci
 - **No password confirmation, anywhere.** Do not reintroduce
   `#[PasswordConfirmationRequired]`.
 - **The global pipeline flag is `pipeline_enabled`**, never `enabled` (core's key).
+- **Lists are filtered, sorted, counted and paged on the server**; the client
+  holds a window of rows. Trips are the exception, as one slim list. Bulky
+  columns travel with a single record, never with a list.
 - **Refresh re-reads the data, never checks the mailbox**; it sits in the
   navigation header on a wide window and in each view's toolbar on a phone.
 - **Toolbar controls sit in the same arrangement in every view** (display
@@ -75,7 +78,7 @@ UI (Vue, OCS): Calendar (default) | Bookings | Trips | Messages + detail sidebar
 ```
 
 **Pure, dependency-free units** (most of the tests live here; keep them free of
-OCP types): `ExtractionService`, `BookingMatcher`, `QueuePlanner`,
+OCP types): `ExtractionService`, `ListQuery`, `BookingMatcher`, `QueuePlanner`,
 `BackupFormat`, `BackupImportPlanner`, `MessageText`, `Imap/Html`,
 `Imap/ImapEndpoint`, `Pdf/PdfLayout`, `Db/ColumnText`.
 
@@ -97,7 +100,11 @@ npm run build           # vite build
 
 One pure test file standalone:
 `php vendor-bin/phpunit/vendor/phpunit/phpunit/phpunit --bootstrap vendor/autoload.php --no-configuration tests/unit/Service/ExtractionServiceTest.php`
-(`QueuePlannerTest` and `BookingMatcherTest` run the same way).
+(`QueuePlannerTest`, `BookingMatcherTest` and `ListQueryTest` run the same way).
+
+`tests/integration/` runs the mapper queries against a real database. It needs a
+server checkout with the app enabled (CI: SQLite, MySQL, PostgreSQL) and is
+skipped standalone, so a green local `composer test:unit` says nothing about it.
 
 Makefile: `make dev`, `make lint`, `make test`, `make psalm`, `make build`,
 `make check` (lint + psalm + test + openapi), `make clean` / `make distclean`.

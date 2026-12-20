@@ -6,7 +6,8 @@ import { t } from '@nextcloud/l10n'
 import { loading, reload } from './store'
 
 /**
- * Re-read bookings, trips and messages from the server.
+ * Re-read what is on screen from the server: the counts, the trips, the rows
+ * loaded in the current view and the open record.
  *
  * Only a re-read: it does not check the mailbox. A fetched email becomes a
  * booking only after its model task finishes, so checking now would not show a

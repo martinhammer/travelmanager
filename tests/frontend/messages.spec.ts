@@ -1,28 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import type { Booking, Message, MessageAttachment } from '../../src/api'
+import type { BookingSummary, Message, MessageAttachment, MessageSummary } from '../../src/api'
 import {
-	filterMessagesByStatus,
 	hasDetails,
 	messageDetails,
 	messageNotices,
 	messageStatusLabel,
+	passesMessageFilter,
 	readAttachments,
-	needsAttention,
 	retryable,
 	unresolved,
-	sortMessages,
 } from '../../src/messages'
 
-// Only the fields messageNotices reads; the rest of a Booking is irrelevant here.
-const asBooking = (id: number, duplicateGroupId: number | null, reviewState: Booking['reviewState'] = 'draft'): Booking =>
-	({ id, duplicateGroupId, reviewState }) as Booking
+// Only the field messageNotices reads; the rest of a booking is irrelevant here.
+const created = (hasPossibleDuplicate: boolean): BookingSummary =>
+	({ id: 1, hasPossibleDuplicate }) as BookingSummary
 
-const groupedBooking = asBooking(2, 1)
-const ungroupedBooking = asBooking(1, null)
-// The other member of groupedBooking's group, from another email.
-const partner = asBooking(1, 1)
-
-const message = (overrides: Partial<Message> = {}): Message => ({
+// A list row and the full message in one, so the helpers for either can take it.
+const message = (overrides: Partial<Message & MessageSummary> = {}): Message & MessageSummary => ({
 	id: 1,
 	mailbox: 'INBOX',
 	messageId: '<abc@example.com>',
@@ -35,39 +29,13 @@ const message = (overrides: Partial<Message> = {}): Message => ({
 	attachments: [],
 	error: null,
 	lastResponse: null,
+	hasResponse: false,
 	attempts: 1,
 	canRetry: true,
 	discarded: false,
 	sentAt: null,
 	processedAt: null,
 	...overrides,
-})
-
-describe('needsAttention', () => {
-	it('flags failures and rejected extractions, not empty emails', () => {
-		const items = [
-			message({ id: 1, status: 'processed' }),
-			message({ id: 2, status: 'failed' }),
-			message({ id: 3, status: 'dropped' }),
-			// A newsletter really had no booking in it — nothing for a human to do.
-			message({ id: 4, status: 'no_booking' }),
-			message({ id: 5, status: 'processing' }),
-			// Waiting behind the extraction limits is the system working, not a fault.
-			message({ id: 6, status: 'queued' }),
-		]
-		expect(needsAttention(items).map((m) => m.id)).toEqual([2, 3])
-	})
-
-	it('drops a row the user has discarded, whatever the pipeline said about it', () => {
-		const items = [
-			message({ id: 1, status: 'dropped' }),
-			// Correctly refused — the email is about travel and carries no departure
-			// time, so re-running it will refuse it again. Nothing left to ask.
-			message({ id: 2, status: 'dropped', discarded: true }),
-			message({ id: 3, status: 'failed', discarded: true }),
-		]
-		expect(needsAttention(items).map((m) => m.id)).toEqual([1])
-	})
 })
 
 describe('unresolved', () => {
@@ -78,26 +46,6 @@ describe('unresolved', () => {
 	it('is false for a row that never asked for anything', () => {
 		expect(unresolved(message({ status: 'processed' }))).toBe(false)
 		expect(unresolved(message({ status: 'no_booking' }))).toBe(false)
-	})
-})
-
-describe('filterMessagesByStatus', () => {
-	it('keeps a discarded row under its own status, since the ledger records what happened', () => {
-		const items = [message({ id: 1, status: 'dropped', discarded: true })]
-		expect(filterMessagesByStatus(items, 'dropped').map((m) => m.id)).toEqual([1])
-		expect(filterMessagesByStatus(items, 'attention')).toEqual([])
-		expect(filterMessagesByStatus(items, 'discarded').map((m) => m.id)).toEqual([1])
-	})
-
-	it('puts queued and sent under one Waiting chip — neither has been answered yet', () => {
-		const items = [
-			message({ id: 1, status: 'queued' }),
-			message({ id: 2, status: 'processing' }),
-			message({ id: 3, status: 'processed' }),
-		]
-		expect(filterMessagesByStatus(items, 'waiting').map((m) => m.id)).toEqual([1, 2])
-		// The raw statuses still filter on their own.
-		expect(filterMessagesByStatus(items, 'queued').map((m) => m.id)).toEqual([1])
 	})
 })
 
@@ -151,10 +99,6 @@ describe('messageNotices', () => {
 		expect(notice.text).toContain('does not apply updates yet')
 	})
 
-	it('is not counted as needing attention — a notice you cannot clear', () => {
-		expect(needsAttention([message({ status: 'related' })])).toEqual([])
-	})
-
 	it('warns rather than informs when bookings were rejected', () => {
 		expect(messageNotices(message({ status: 'dropped' }))[0].type).toBe('warning')
 	})
@@ -163,27 +107,14 @@ describe('messageNotices', () => {
 		// Read off the booking, not the message: the matcher kept the booking
 		// rather than suppress it on ambiguous evidence, and the group is what the
 		// user has to settle.
-		const notices = messageNotices(message(), [groupedBooking], [partner, groupedBooking])
+		const notices = messageNotices(message(), [created(false), created(true)])
 		expect(notices).toHaveLength(1)
 		expect(notices[0].type).toBe('warning')
 		expect(notices[0].text).toContain('may be the same')
 	})
 
-	it('warns on every email of a group, not only the one that arrived last', () => {
-		// Group membership is symmetric, and which email came second is an
-		// accident of arrival order the reader cannot see.
-		expect(messageNotices(message(), [partner], [partner, groupedBooking])).toHaveLength(1)
-	})
-
-	it('stops asking for a comparison once the other booking is put away', () => {
-		// The group id stays on both rows, but the sidebar lists no partner, so
-		// the warning would be a task the user can no longer finish.
-		const archived = asBooking(1, 1, 'archived')
-		expect(messageNotices(message(), [groupedBooking], [archived, groupedBooking])).toEqual([])
-	})
-
-	it('says nothing for an email whose booking is in no group', () => {
-		expect(messageNotices(message(), [ungroupedBooking])).toEqual([])
+	it('says nothing for an email whose bookings have nothing to be compared with', () => {
+		expect(messageNotices(message(), [created(false)])).toEqual([])
 	})
 
 	it('does not call a related row a possible duplicate — nothing was saved', () => {
@@ -243,72 +174,6 @@ describe('messageNotices', () => {
 	})
 })
 
-describe('filterMessagesByStatus', () => {
-	const items = [message({ id: 1, status: 'processed' }), message({ id: 2, status: 'dropped' })]
-
-	it('filters, with an "all" sentinel', () => {
-		expect(filterMessagesByStatus(items, 'dropped').map((m) => m.id)).toEqual([2])
-		expect(filterMessagesByStatus(items, 'all')).toHaveLength(2)
-	})
-
-	it('treats "attention" as the failed/dropped rows', () => {
-		const pool = [...items, message({ id: 3, status: 'failed' }), message({ id: 4, status: 'no_booking' })]
-		expect(filterMessagesByStatus(pool, 'attention').map((m) => m.id)).toEqual([2, 3])
-	})
-})
-
-describe('sortMessages', () => {
-	const pool = [
-		message({ id: 1, sentAt: '2026-08-01T10:00:00+00:00', processedAt: '2026-08-14T10:00:00+00:00' }),
-		message({ id: 2, sentAt: '2026-08-10T10:00:00+00:00', processedAt: '2026-08-10T10:00:00+00:00' }),
-		message({ id: 3, sentAt: null, processedAt: '2026-08-12T10:00:00+00:00' }),
-	]
-
-	it('orders newest first, undated last', () => {
-		expect(sortMessages(pool, 'received', 'desc').map((m) => m.id)).toEqual([2, 1, 3])
-	})
-
-	it('orders by last processing when asked — a retried old message rises', () => {
-		expect(sortMessages(pool, 'processed', 'desc').map((m) => m.id)).toEqual([1, 3, 2])
-	})
-
-	it('reverses on ascending', () => {
-		expect(sortMessages(pool, 'received', 'asc').map((m) => m.id)).toEqual([1, 2, 3])
-	})
-
-	it('keeps valueless rows last in both directions — they are unsortable, not smallest', () => {
-		expect(sortMessages(pool, 'received', 'asc').at(-1)?.id).toBe(3)
-		expect(sortMessages(pool, 'received', 'desc').at(-1)?.id).toBe(3)
-	})
-
-	it('sorts text case-insensitively, blanks last', () => {
-		const senders = [
-			message({ id: 1, sender: 'united' }),
-			message({ id: 2, sender: null }),
-			message({ id: 3, sender: 'KLM' }),
-		]
-		expect(sortMessages(senders, 'sender', 'asc').map((m) => m.id)).toEqual([3, 1, 2])
-	})
-
-	it('sorts attempts numerically, not as strings', () => {
-		const tries = [message({ id: 1, attempts: 9 }), message({ id: 2, attempts: 10 })]
-		expect(sortMessages(tries, 'attempts', 'desc').map((m) => m.id)).toEqual([2, 1])
-	})
-
-	it('sorts status by the label on screen, not the raw slug', () => {
-		// 'failed' sorts after 'no_booking' as a slug, but its label ("Failed")
-		// sorts before "No booking".
-		const statuses = [message({ id: 1, status: 'no_booking' }), message({ id: 2, status: 'failed' })]
-		expect(sortMessages(statuses, 'status', 'asc').map((m) => m.id)).toEqual([2, 1])
-	})
-
-	it('does not mutate the input', () => {
-		const copy = [...pool]
-		sortMessages(pool, 'received', 'desc')
-		expect(pool).toEqual(copy)
-	})
-})
-
 describe('messageDetails', () => {
 	it('pairs the error with what the model actually returned', () => {
 		const block = messageDetails(message({
@@ -326,8 +191,8 @@ describe('messageDetails', () => {
 	})
 
 	it('offers nothing to expand on a clean row', () => {
-		expect(hasDetails(message({ error: null, lastResponse: null }))).toBe(false)
-		expect(hasDetails(message({ lastResponse: '{}' }))).toBe(true)
+		expect(hasDetails(message())).toBe(false)
+		expect(hasDetails(message({ hasResponse: true }))).toBe(true)
 	})
 })
 
@@ -401,5 +266,18 @@ describe('attachment notices', () => {
 		expect(readAttachments(message({
 			attachments: [attachment(), attachment({ outcome: 'no_text' })],
 		}))).toHaveLength(1)
+	})
+})
+
+describe('passesMessageFilter', () => {
+	const passing = (overrides: Partial<Message>): string[] =>
+		['all', 'attention', 'waiting', 'discarded', 'failed', 'related']
+			.filter((filter) => passesMessageFilter(filter, message(overrides)))
+
+	it('agrees with the server on every chip', () => {
+		expect(passing({ status: 'failed' })).toEqual(['all', 'attention', 'failed'])
+		expect(passing({ status: 'failed', discarded: true })).toEqual(['all', 'discarded', 'failed'])
+		expect(passing({ status: 'queued' })).toEqual(['all', 'waiting'])
+		expect(passing({ status: 'related' })).toEqual(['all', 'related'])
 	})
 })

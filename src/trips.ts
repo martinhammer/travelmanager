@@ -1,6 +1,5 @@
-import type { Booking, Trip, TripType } from './api'
+import type { BookingBase, TripSummary, TripType } from './api'
 import type { SortColumn, SortDirection } from './grid'
-import { bookingTypes, bookingsForTrip } from './bookings'
 import { localDate } from './grid'
 
 /**
@@ -51,47 +50,22 @@ export const TRIP_COLUMNS: SortColumn<TripSort, TripSortDirection>[] = [
 ]
 
 /**
- * A trip plus everything derived from the bookings linked to it.
+ * A trip as the app shows it.
  *
  * Trips carry their own `startDate`/`endDate` columns, but those are user-entered
- * and go stale the moment a booking is linked or unlinked. The grid shows the
- * span the bookings actually describe, so it cannot disagree with the rows
- * underneath it.
+ * and go stale the moment a booking is linked or unlinked. The dates here are
+ * the ones its bookings describe, which the server derives on every read.
  */
 export interface TripRow {
-	trip: Trip
-	bookings: Booking[]
+	trip: TripSummary
 	/** Earliest start among the linked bookings, or null when none is dated. */
 	start: string | null
 	/** Latest end (falling back to start) among the linked bookings. */
 	end: string | null
 	/** Distinct booking types present, sorted — one lozenge each. */
 	types: string[]
+	bookingCount: number
 	period: TripPeriod
-}
-
-/**
- * The span the linked bookings describe: earliest start to latest end. A booking
- * with no end date contributes its start, so a one-day booking still extends the
- * trip's end.
- * @param items the bookings linked to the trip
- */
-export const tripSpan = (items: Booking[]): { start: string | null, end: string | null } => {
-	let start: string | null = null
-	let end: string | null = null
-	for (const item of items) {
-		if (!item.startDate) {
-			continue
-		}
-		if (start === null || item.startDate < start) {
-			start = item.startDate
-		}
-		const itemEnd = item.endDate ?? item.startDate
-		if (end === null || itemEnd > end) {
-			end = itemEnd
-		}
-	}
-	return { start, end }
 }
 
 /**
@@ -114,47 +88,20 @@ export const tripPeriod = (start: string | null, end: string | null, now: Date):
 }
 
 /**
- * A trip's bookings in the order you will travel them: outbound flight, hotel,
- * car, return flight. The API returns bookings newest-ingested-first, which is
- * the order the emails happened to arrive and has nothing to do with the trip.
- * Undated bookings go last — there is nowhere else to put them.
- * @param items the bookings linked to a trip (not mutated)
- */
-export const inTravelOrder = (items: Booking[]): Booking[] =>
-	[...items].sort((a, b) => {
-		if (a.startDate === b.startDate) {
-			return 0
-		}
-		if (a.startDate === null) {
-			return 1
-		}
-		if (b.startDate === null) {
-			return -1
-		}
-		return a.startDate < b.startDate ? -1 : 1
-	})
-
-/**
- * Build the grid's rows: each trip with its bookings, derived span, types and
- * period. Computed once per render rather than per cell, so the derivation runs
- * once instead of once for every column that needs it.
+ * Build the grid's rows. The period is worked out here rather than by the
+ * server, because it depends on the viewer's own date.
  * @param trips the trips to describe
- * @param bookings every booking (filtered per trip inside)
  * @param now reference point for the period; injectable for tests
  */
-export const tripRows = (trips: Trip[], bookings: Booking[], now: Date = new Date()): TripRow[] =>
-	trips.map((trip) => {
-		const linked = inTravelOrder(bookingsForTrip(bookings, trip.id))
-		const { start, end } = tripSpan(linked)
-		return {
-			trip,
-			bookings: linked,
-			start,
-			end,
-			types: bookingTypes(linked),
-			period: tripPeriod(start, end, now),
-		}
-	})
+export const tripRows = (trips: TripSummary[], now: Date = new Date()): TripRow[] =>
+	trips.map((trip) => ({
+		trip,
+		start: trip.spanStart,
+		end: trip.spanEnd,
+		types: trip.bookingTypes,
+		bookingCount: trip.bookingCount,
+		period: tripPeriod(trip.spanStart, trip.spanEnd, now),
+	}))
 
 /**
  * Filter rows by period. The sentinel 'all' returns everything — and is the only
@@ -195,7 +142,7 @@ const shiftDays = (value: string, days: number): string => {
  */
 export const suggestedTrips = (
 	rows: TripRow[],
-	booking: Booking,
+	booking: BookingBase,
 	toleranceDays: number = SUGGESTION_TOLERANCE_DAYS,
 ): TripRow[] => {
 	const from = (booking.startDate ?? '').slice(0, 10)
@@ -271,7 +218,7 @@ const sortValue = (row: TripRow, sort: TripSort): string | number | null => {
 	case 'travel':
 		return row.start
 	case 'bookings':
-		return row.bookings.length
+		return row.bookingCount
 	}
 }
 

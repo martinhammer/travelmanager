@@ -18,7 +18,6 @@ import TripsView from './TripsView.vue'
 import {
 	backLabel,
 	closeDetail,
-	ensureSourceMessage,
 	goBack,
 	openLinked,
 	route,
@@ -26,7 +25,7 @@ import {
 	view,
 } from './navigation'
 import type { ViewName } from './detail'
-import { attentionCount, bookings, draftBookingCount, messages, reload, trips } from './store'
+import { attentionCount, draftBookingCount, loadInitial, summary, trips } from './store'
 import './grid.css'
 import './calendar.css'
 
@@ -43,11 +42,10 @@ import './calendar.css'
 
 let stopNavigation = (): void => {}
 
-onMounted(async () => {
+onMounted(() => {
 	stopNavigation = startNavigation()
-	await reload()
-	// The route may already name a booking whose source email is not in the page.
-	await ensureSourceMessage()
+	// The view and the detail panel load what they show themselves.
+	loadInitial()
 })
 
 onUnmounted(() => stopNavigation())
@@ -106,9 +104,9 @@ const showView = (name: ViewName): void => {
 					@click.prevent="showView('bookings')">
 					<template #counter>
 						<NavCounter :attention="draftBookingCount"
-							:total="bookings.length"
+							:total="summary.bookings"
 							:label="t('travelmanager', '{n} of {total} bookings await review',
-								{ n: draftBookingCount, total: bookings.length })" />
+								{ n: draftBookingCount, total: summary.bookings })" />
 					</template>
 				</NcAppNavigationItem>
 				<NcAppNavigationItem :name="t('travelmanager', 'Trips')"
@@ -124,9 +122,9 @@ const showView = (name: ViewName): void => {
 					@click.prevent="showView('messages')">
 					<template #counter>
 						<NavCounter :attention="attentionCount"
-							:total="messages.length"
+							:total="summary.messages"
 							:label="t('travelmanager', '{n} of {total} messages need attention',
-								{ n: attentionCount, total: messages.length })" />
+								{ n: attentionCount, total: summary.messages })" />
 					</template>
 				</NcAppNavigationItem>
 			</template>
@@ -146,9 +144,6 @@ const showView = (name: ViewName): void => {
 			:id="route.detail.id"
 			:key="`${route.detail.type}-${route.detail.id}`"
 			:type="route.detail.type"
-			:bookings="bookings"
-			:trips="trips"
-			:messages="messages"
 			:back-label="backLabel"
 			@close="closeDetail"
 			@back="goBack"

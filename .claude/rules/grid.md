@@ -50,7 +50,8 @@ It is a CSS grid, not a `<table>`. Consequences to preserve:
   in all three grids (Subject / Title / Trip). Keep it first if columns are
   reordered.
 - **Travel dates has three sort modes, and the default is not a plain date
-  sort.** `sortBookings('travel', 'smart')` puts what is under way or coming up
+  sort.** Sorting on `travel`, `smart` (`BookingMapper::applyOrder`, with the
+  viewer's date as `today`) puts what is under way or coming up
   first (soonest start first), *then past travel in reverse*, undated last —
   ascending by date would bury what is coming up under everything that already
   happened. "Past" means **ended** (`endDate ?? startDate`, by calendar day), as
@@ -72,7 +73,8 @@ It is a CSS grid, not a `<table>`. Consequences to preserve:
   open on, and there the plain order put two years of past trips above the next
   one.
 - **Trip dates and type lozenges are derived, never read from `trips.start_date`/
-  `end_date`** (`tripRows`/`tripSpan` in `src/trips.ts`): the stored columns are
+  `end_date`** (`BookingMapper::findTripFacts`, sent as `spanStart`/`spanEnd`/
+  `bookingTypes`): the stored columns are
   user-entered and go stale the moment a booking is linked or unlinked, so the
   grid would disagree with the rows underneath it. A booking with no end date
   contributes its start, so a one-day hire still extends the trip. **Period and
@@ -81,9 +83,8 @@ It is a CSS grid, not a `<table>`. Consequences to preserve:
   via `toISOString()` (that is the UTC date, wrong either side of midnight for
   most of the world; travel times are local wall-clock with no offset, V8). A
   trip's
-  bookings are listed in **travel order** (`inTravelOrder`, undated last): the
-  API returns them `created_at DESC`, which is the order the *emails* arrived and
-  says nothing about the trip. `TripPeriod`
+  bookings are listed in **travel order** (`findSummariesByTrip`,
+  undated last), not in the order the *emails* arrived. `TripPeriod`
   keeps **`undated`** as its own case — such trips appear under **All only**,
   because filing them under a period would make the period filters lie.
 - Headings are plain `<button>`s with a ▲/▼ marker, **not** `role="columnheader"`
@@ -116,7 +117,7 @@ It is a CSS grid, not a `<table>`. Consequences to preserve:
 - An expanded row shows the two halves of a diagnosis — **Raw message** (what we
   sent) and **Model response** (what came back) — each with a Copy button
   floating in its box. `body_text` stays **out of the list response** (bulky:
-  20000 chars × up to 200 rows); the Raw message section fetches it lazily from
+  20000 chars a row), as does `last_response`; the Raw message section fetches it lazily from
   **`GET /api/messages/{id}/body`** on first expand and caches it by id. Do not
   fold it back into `jsonSerialize()`.
 

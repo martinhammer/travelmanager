@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace OCA\TravelManager\Db;
 
+use OCA\TravelManager\Service\Dto\MessageListQuery;
+use OCA\TravelManager\Service\Dto\MessageSummary;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\QBMapper;
 use OCP\DB\QueryBuilder\IQueryBuilder;
@@ -13,6 +15,15 @@ use OCP\IDBConnection;
  * @extends QBMapper<ProcessedMessage>
  */
 class ProcessedMessageMapper extends QBMapper {
+	/**
+	 * What a list reads: every column except `body_text` and `last_response`, each
+	 * up to 20 000 characters that would pass through PHP even if never sent.
+	 */
+	private const LIST_COLUMNS = [
+		'id', 'user_id', 'mailbox', 'message_id', 'status', 'subject', 'sender', 'sent_at', 'attempts',
+		'failure_kind', 'issue_reasons', 'related_booking_ids', 'error', 'processed_at', 'discarded', 'attachments',
+	];
+
 	public function __construct(IDBConnection $db) {
 		parent::__construct($db, 'travelmanager_messages', ProcessedMessage::class);
 	}
@@ -54,29 +65,152 @@ class ProcessedMessageMapper extends QBMapper {
 	}
 
 	/**
-	 * Newest first, by when the message arrived in the mailbox where known —
-	 * ingestion order is a poor proxy once a backlog is read in one run.
+	 * One page of the Messages list.
 	 *
-	 * @return ProcessedMessage[]
+	 * @return list<MessageSummary>
 	 */
-	public function findAllForUser(string $userId, ?string $status = null, int $limit = 200): array {
+	public function findPage(string $userId, MessageListQuery $query): array {
+		$qb = $this->summaryQuery($userId);
+		$this->applyFilter($qb, $query->filter);
+		$this->applyOrder($qb, $query);
+		$qb->setFirstResult($query->offset)
+			->setMaxResults($query->limit);
+		return $this->fetchSummaries($qb);
+	}
+
+	/** How many messages match a list filter, on every page together. */
+	public function countMatching(string $userId, string $filter): int {
 		$qb = $this->db->getQueryBuilder();
-		$qb->select('*')
+		$qb->select($qb->func()->count('id'))
 			->from($this->getTableName())
-			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
-			->orderBy('sent_at', 'DESC')
-			->addOrderBy('processed_at', 'DESC')
-			->setMaxResults($limit);
-		if ($status !== null) {
-			$qb->andWhere($qb->expr()->eq('status', $qb->createNamedParameter($status)));
-		}
-		return $this->findEntities($qb);
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)));
+		$this->applyFilter($qb, $filter);
+		$result = $qb->executeQuery();
+		$count = (int)$result->fetchOne();
+		$result->closeCursor();
+		return $count;
+	}
+
+	public function findSummaryByMessageId(string $userId, string $messageId): ?MessageSummary {
+		$qb = $this->summaryQuery($userId);
+		$qb->andWhere($qb->expr()->eq('message_id', $qb->createNamedParameter($messageId)));
+		return $this->fetchSummaries($qb)[0] ?? null;
+	}
+
+	/** Every list column, and two flags in place of the two bulky ones. */
+	private function summaryQuery(string $userId): IQueryBuilder {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(...self::LIST_COLUMNS)
+			->selectAlias(
+				// Both halves of ProcessedMessage::canRetry().
+				$qb->createFunction('CASE WHEN ' . $qb->expr()->isNotNull('body_text')
+					. ' AND ' . $qb->expr()->nonEmptyString('body_text') . ' THEN 1 ELSE 0 END'),
+				'can_retry',
+			)
+			->selectAlias(
+				$qb->createFunction('CASE WHEN ' . $qb->expr()->isNotNull('last_response') . ' THEN 1 ELSE 0 END'),
+				'has_response',
+			)
+			->from($this->getTableName())
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)));
+		return $qb;
 	}
 
 	/**
-	 * The whole ledger, oldest first. Not {@see findAllForUser}: that is the
-	 * list view's page, and a backup that stopped at 200 rows would forget the
-	 * rest of the dedup record.
+	 * @return list<MessageSummary>
+	 */
+	private function fetchSummaries(IQueryBuilder $qb): array {
+		$result = $qb->executeQuery();
+		/** @var list<array<string, string|int|bool|null>> $rows */
+		$rows = $result->fetchAll();
+		$result->closeCursor();
+		$summaries = [];
+		foreach ($rows as $row) {
+			$canRetry = (int)$row['can_retry'] === 1;
+			$hasResponse = (int)$row['has_response'] === 1;
+			// Not columns of the entity, which refuses any it does not declare.
+			unset($row['can_retry'], $row['has_response']);
+			$summaries[] = new MessageSummary($this->mapRowToEntity($row), $canRetry, $hasResponse);
+		}
+		return $summaries;
+	}
+
+	private function applyFilter(IQueryBuilder $qb, string $filter): void {
+		switch ($filter) {
+			case 'all':
+				break;
+			case 'attention':
+				// The pipeline failed to get a booking, and the user has not said
+				// that is fine.
+				$qb->andWhere($qb->expr()->in('status', $qb->createNamedParameter(
+					[ProcessedMessage::STATUS_FAILED, ProcessedMessage::STATUS_DROPPED],
+					IQueryBuilder::PARAM_STR_ARRAY,
+				)))
+					->andWhere($qb->expr()->eq('discarded', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL)));
+				break;
+			case 'waiting':
+				$qb->andWhere($qb->expr()->in('status', $qb->createNamedParameter(
+					[ProcessedMessage::STATUS_QUEUED, ProcessedMessage::STATUS_PROCESSING],
+					IQueryBuilder::PARAM_STR_ARRAY,
+				)));
+				break;
+			case 'discarded':
+				$qb->andWhere($qb->expr()->eq('discarded', $qb->createNamedParameter(true, IQueryBuilder::PARAM_BOOL)));
+				break;
+			default:
+				// A discarded row stays under its own status: discarding changes
+				// what the app asks of the user, not what happened.
+				$qb->andWhere($qb->expr()->eq('status', $qb->createNamedParameter($filter)));
+		}
+	}
+
+	private function applyOrder(IQueryBuilder $qb, MessageListQuery $query): void {
+		$direction = $query->direction === 'asc' ? 'ASC' : 'DESC';
+		switch ($query->sort) {
+			case 'received':
+				// When it arrived in the mailbox, where known: the order it was
+				// read in says little once a backlog is read in one run.
+				$this->orderNullsLast($qb, 'sent_at', $direction);
+				$this->orderNullsLast($qb, 'processed_at', $direction);
+				break;
+			case 'processed':
+				$this->orderNullsLast($qb, 'processed_at', $direction);
+				break;
+			case 'attempts':
+				$qb->addOrderBy('attempts', $direction);
+				break;
+			case 'subject':
+			case 'sender':
+				$text = 'NULLIF(' . $qb->getColumnName($query->sort) . ', \'\')';
+				$qb->addOrderBy($qb->createFunction('CASE WHEN ' . $text . ' IS NULL THEN 1 ELSE 0 END'), 'ASC')
+					->addOrderBy($qb->createFunction('LOWER(' . $text . ')'), $direction);
+				break;
+			case 'status':
+				$case = 'CASE ' . $qb->getColumnName('status');
+				foreach (ProcessedMessage::STATUS_ORDER as $rank => $status) {
+					$case .= ' WHEN \'' . $status . '\' THEN ' . (string)$rank;
+				}
+				$case .= ' ELSE ' . (string)count(ProcessedMessage::STATUS_ORDER) . ' END';
+				$qb->addOrderBy($qb->createFunction($case), $direction);
+				break;
+		}
+		// Rows that compare equal must not swap between two pages.
+		$qb->addOrderBy('id', 'ASC');
+	}
+
+	/**
+	 * Databases disagree on where NULL sorts, so it gets a key of its own.
+	 *
+	 * @param 'ASC'|'DESC' $direction
+	 */
+	private function orderNullsLast(IQueryBuilder $qb, string $column, string $direction): void {
+		$qb->addOrderBy($qb->createFunction('CASE WHEN ' . $qb->getColumnName($column) . ' IS NULL THEN 1 ELSE 0 END'), 'ASC')
+			->addOrderBy($column, $direction);
+	}
+
+	/**
+	 * The whole ledger, oldest first. Not {@see findPage}: a backup
+	 * that stopped at one page would forget the rest of the dedup record.
 	 *
 	 * @return ProcessedMessage[]
 	 */

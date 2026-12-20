@@ -1,60 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import type { Booking, Message } from '../../src/api'
 import {
 	DEFAULT_ROUTE,
-	bookingsFromMessage,
-	byId,
 	detailLabel,
 	detailRoute,
 	formatRoute,
 	keepsView,
 	matchRoute,
-	messageForBooking,
 	parseRoute,
-	relatedBookings,
 } from '../../src/detail'
-
-const booking = (overrides: Partial<Booking> = {}): Booking => ({
-	id: 1,
-	tripId: null,
-	type: 'flight',
-	provider: 'KLM',
-	bookingReference: 'YGUE6T',
-	confirmationNumber: null,
-	title: 'AMS → SOU',
-	status: 'active',
-	reviewState: 'draft',
-	confidence: null,
-	sourceMessageId: null,
-	details: {},
-	startDate: null,
-	endDate: null,
-	createdAt: null,
-	updatedAt: null,
-	confirmedAt: null,
-	...overrides,
-})
-
-const message = (overrides: Partial<Message> = {}): Message => ({
-	id: 1,
-	mailbox: 'INBOX',
-	messageId: '<abc@example.com>',
-	subject: 'Your booking',
-	sender: null,
-	status: 'processed',
-	failureKind: null,
-	issueReasons: [],
-	relatedBookingIds: [],
-	attachments: [],
-	error: null,
-	lastResponse: null,
-	attempts: 1,
-	canRetry: true,
-	discarded: false,
-	sentAt: null,
-	processedAt: null,
-	...overrides,
-})
 
 describe('parseRoute', () => {
 	it('reads a view and an optional entity', () => {
@@ -174,71 +127,14 @@ describe('detailRoute', () => {
 	})
 })
 
-describe('bookingsFromMessage', () => {
-	it('finds every booking an email produced, matched on Message-ID', () => {
-		const pool = [
-			booking({ id: 1, sourceMessageId: '<abc@example.com>' }),
-			booking({ id: 2, sourceMessageId: '<other@example.com>' }),
-			// One email can yield a flight *and* a hotel.
-			booking({ id: 3, sourceMessageId: '<abc@example.com>', type: 'accommodation' }),
-		]
-		expect(bookingsFromMessage(pool, message()).map((b) => b.id)).toEqual([1, 3])
-	})
-
-	it('returns nothing for an email that created no booking', () => {
-		expect(bookingsFromMessage([booking({ sourceMessageId: null })], message())).toEqual([])
-	})
-})
-
-describe('messageForBooking', () => {
-	it('finds the loaded source message', () => {
-		const found = messageForBooking([message({ id: 5 })], booking({ sourceMessageId: '<abc@example.com>' }))
-		expect(found?.id).toBe(5)
-	})
-
-	it('is null when the booking has no source, or the message is not loaded', () => {
-		// Not loaded is not the same as does not exist — the list caps at 200 rows,
-		// so the caller falls back to fetching it by Message-ID.
-		expect(messageForBooking([message()], booking({ sourceMessageId: null }))).toBeNull()
-		expect(messageForBooking([], booking({ sourceMessageId: '<abc@example.com>' }))).toBeNull()
-	})
-})
-
-describe('relatedBookings', () => {
-	const pool = [booking({ id: 1 }), booking({ id: 2 }), booking({ id: 3 })]
-
-	it('resolves the ids a related email carries', () => {
-		// The email did not create these — an earlier one did — so the link is
-		// stored rather than derived from sourceMessageId.
-		const related = message({ status: 'related', relatedBookingIds: [3, 1] })
-		expect(relatedBookings(pool, related).map((b) => b.id)).toEqual([3, 1])
-	})
-
-	it('skips a booking that has since been permanently deleted', () => {
-		const related = message({ relatedBookingIds: [2, 99] })
-		expect(relatedBookings(pool, related).map((b) => b.id)).toEqual([2])
-	})
-
-	it('is empty for an ordinary message', () => {
-		expect(relatedBookings(pool, message())).toEqual([])
-	})
-})
-
-describe('byId', () => {
-	it('finds an entity or returns null', () => {
-		expect(byId([booking({ id: 3 })], 3)?.id).toBe(3)
-		expect(byId([booking({ id: 3 })], 4)).toBeNull()
-	})
-})
-
 describe('detailLabel', () => {
 	it('names each kind of thing, falling back when the title is empty', () => {
-		expect(detailLabel('booking', booking({ title: 'AMS → SOU' }))).toBe('AMS → SOU')
-		expect(detailLabel('booking', booking({ title: null }))).toBe('flight')
-		expect(detailLabel('message', message({ subject: null }))).toBe('<abc@example.com>')
+		expect(detailLabel({ type: 'booking', item: { title: 'AMS → SOU', type: 'flight' } })).toBe('AMS → SOU')
+		expect(detailLabel({ type: 'booking', item: { title: null, type: 'flight' } })).toBe('flight')
+		expect(detailLabel({ type: 'message', item: { subject: null, messageId: '<abc@example.com>' } })).toBe('<abc@example.com>')
 	})
 
 	it('decodes a leftover entity, as the panel itself shows the title', () => {
-		expect(detailLabel('booking', booking({ title: 'Sebie&#39;s birthday' }))).toBe('Sebie\'s birthday')
+		expect(detailLabel({ type: 'booking', item: { title: 'Sebie&#39;s birthday', type: 'flight' } })).toBe('Sebie\'s birthday')
 	})
 })

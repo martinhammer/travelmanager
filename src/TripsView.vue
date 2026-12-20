@@ -153,7 +153,7 @@ const isMobile = useIsMobile()
 					     is made of, without opening it. -->
 					<span class="tm-badges tm-cell-status">
 						<span class="tm-badge">
-							{{ t('travelmanager', '{n} booking(s)', { n: row.bookings.length }) }}
+							{{ t('travelmanager', '{n} booking(s)', { n: row.bookingCount }) }}
 						</span>
 						<span v-for="type in row.types" :key="type" class="tm-badge">
 							{{ typeName(type) }}
