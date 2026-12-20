@@ -4,8 +4,13 @@ declare(strict_types=1);
 
 namespace OCA\TravelManager\Controller;
 
+use OCA\TravelManager\Db\Booking;
 use OCA\TravelManager\Db\ProcessedMessageMapper;
+use OCA\TravelManager\Service\BookingService;
+use OCA\TravelManager\Service\Dto\BookingSummary;
+use OCA\TravelManager\Service\Dto\MessageSummary;
 use OCA\TravelManager\Service\IngestionService;
+use OCA\TravelManager\Service\ListQuery;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\ApiRoute;
@@ -22,6 +27,9 @@ use OCP\IRequest;
  *
  * @psalm-import-type TravelManagerMessage from \OCA\TravelManager\ResponseDefinitions
  * @psalm-import-type TravelManagerMessageBody from \OCA\TravelManager\ResponseDefinitions
+ * @psalm-import-type TravelManagerMessageDetail from \OCA\TravelManager\ResponseDefinitions
+ * @psalm-import-type TravelManagerMessageList from \OCA\TravelManager\ResponseDefinitions
+ * @psalm-import-type TravelManagerBookingSummary from \OCA\TravelManager\ResponseDefinitions
  *
  * @psalm-suppress UnusedClass
  */
@@ -31,35 +39,94 @@ class MessageController extends OCSController {
 		IRequest $request,
 		private ProcessedMessageMapper $mapper,
 		private IngestionService $ingestionService,
+		private BookingService $bookingService,
 		private ?string $userId,
 	) {
 		parent::__construct($appName, $request);
 	}
 
 	/**
-	 * List the messages ingested for the current user
+	 * List the messages ingested for the current user, one page at a time
 	 *
-	 * @param string|null $status Only return messages with this status (processing, processed, failed, no_booking, dropped)
+	 * @param string|null $filter Which messages: all (default), attention (failed or dropped, not discarded), waiting (queued or processing), discarded, or one status: queued, processing, processed, failed, no_booking, dropped, related
+	 * @param string|null $sort Order by received (default), processed, attempts, subject, sender or status
+	 * @param string|null $direction asc or desc; dates and attempts default to desc, the rest to asc
+	 * @param int $offset How many messages to skip
+	 * @param int|null $limit Page size from 1 to 500; 100 by default
 	 * @param string|null $messageId Return only the message with this RFC Message-ID, if the user has it
-	 * @return DataResponse<Http::STATUS_OK, list<TravelManagerMessage>, array{}>
+	 * @param string|null $status Deprecated alias of filter
+	 * @param string|null $q Reserved for search, ignored
+	 * @return DataResponse<Http::STATUS_OK, TravelManagerMessageList, array{}>
+	 * @throws OCSBadRequestException Unknown parameter value
 	 *
 	 * 200: Messages returned
+	 * 400: Unknown parameter value
+	 *
+	 * @psalm-suppress PossiblyUnusedParam $q is reserved, see above
 	 */
 	#[NoAdminRequired]
 	#[ApiRoute(verb: 'GET', url: '/api/messages')]
-	public function index(?string $status = null, ?string $messageId = null): DataResponse {
-		// Looking one up by Message-ID is how a booking finds the email that
-		// created it when that email is older than the list's page. A query
-		// parameter rather than a path segment: an RFC Message-ID contains '@'
-		// and angle brackets, and our OCS URL helper does not escape path
-		// segments (see base() in src/api.ts).
-		if ($messageId !== null) {
-			$found = $this->mapper->findByMessageId($this->uid(), $messageId);
-			return new DataResponse($found === null ? [] : [$found->jsonSerialize()]);
+	public function index(
+		?string $filter = null,
+		?string $sort = null,
+		?string $direction = null,
+		int $offset = 0,
+		?int $limit = null,
+		?string $messageId = null,
+		?string $status = null,
+		?string $q = null,
+	): DataResponse {
+		try {
+			$query = ListQuery::messages($filter ?? $status, $sort, $direction, $offset, $limit);
+		} catch (\InvalidArgumentException $e) {
+			throw new OCSBadRequestException($e->getMessage());
 		}
-		$messages = $this->mapper->findAllForUser($this->uid(), $status);
-		$out = array_values(array_map(static fn ($m): array => $m->jsonSerialize(), $messages));
-		return new DataResponse($out);
+		if ($messageId !== null) {
+			// A query parameter rather than a path segment: an RFC Message-ID
+			// contains '@' and angle brackets.
+			$found = $this->mapper->findSummaryByMessageId($this->uid(), $messageId);
+			$items = $found === null ? [] : [$found];
+			$total = count($items);
+		} else {
+			$items = $this->mapper->findPage($this->uid(), $query);
+			$total = $this->mapper->countMatching($this->uid(), $query->filter);
+		}
+		return new DataResponse([
+			'items' => array_map(static fn (MessageSummary $m): array => $m->jsonSerialize(), $items),
+			'total' => $total,
+			'offset' => $query->offset,
+			'limit' => $query->limit,
+		]);
+	}
+
+	/**
+	 * Get a message in full, with the model's response and the bookings it is connected to
+	 *
+	 * @param int $id Id of the message
+	 * @return DataResponse<Http::STATUS_OK, TravelManagerMessageDetail, array{}>
+	 * @throws OCSNotFoundException Message not found
+	 *
+	 * 200: Message returned
+	 * 404: Message not found
+	 */
+	#[NoAdminRequired]
+	#[ApiRoute(verb: 'GET', url: '/api/messages/{id}')]
+	public function show(int $id): DataResponse {
+		try {
+			$message = $this->mapper->find($id, $this->uid());
+		} catch (DoesNotExistException) {
+			throw new OCSNotFoundException();
+		}
+		$created = $this->bookingService->bookingsFromMessage($this->uid(), $message->getMessageId());
+		return new DataResponse([
+			'message' => $message->jsonSerialize(),
+			'createdBookings' => self::rows($created),
+			'relatedBookings' => self::rows($this->bookingService->bookingsByIds($this->uid(), $message->relatedBookingIdList())),
+			'duplicates' => self::rows($this->bookingService->possibleDuplicates(
+				$this->uid(),
+				array_map(static fn (BookingSummary $b): Booking => $b->booking, $created),
+			)),
+		]);
 	}
 
 	/**
@@ -160,6 +227,14 @@ class MessageController extends OCSController {
 		} catch (DoesNotExistException) {
 			throw new OCSNotFoundException();
 		}
+	}
+
+	/**
+	 * @param list<BookingSummary> $bookings
+	 * @return list<TravelManagerBookingSummary>
+	 */
+	private static function rows(array $bookings): array {
+		return array_map(static fn (BookingSummary $b): array => $b->jsonSerialize(), $bookings);
 	}
 
 	private function uid(): string {

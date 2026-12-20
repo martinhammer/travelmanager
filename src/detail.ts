@@ -1,8 +1,8 @@
-import type { Booking, Message, Trip } from './api'
+import type { BookingBase, MessageSummary, Trip } from './api'
 import { decodeHtmlEntities } from './bookings'
 
 /**
- * Addressing and cross-entity lookups for the detail sidebar.
+ * Addressing for the detail sidebar.
  *
  * The panel is openable from anywhere — a message row, a booking row, a trip,
  * a calendar bar — so *what is open* has to be a value, not a component's
@@ -146,67 +146,24 @@ export const detailRoute = (type: DetailType, id: number, within: ViewName | nul
 	detail: { type, id },
 })
 
-/**
- * The bookings an email produced. Matched on the RFC Message-ID rather than a
- * foreign key because that is what the extraction records; one email can yield
- * several bookings (a flight *and* a hotel), hence a list.
- * @param bookings every booking
- * @param message the message to trace forward from
- */
-export const bookingsFromMessage = (bookings: Booking[], message: Message): Booking[] =>
-	bookings.filter((booking) => booking.sourceMessageId === message.messageId)
-
-/**
- * The bookings an email is about but did not create, because they already
- * existed — the `related` status. Held as ids on the message rather than
- * derived, because nothing links the two: an earlier email created these
- * bookings, not this one. Possible duplicates are deliberately *not* here; that
- * is a booking-to-booking relation, see `possibleDuplicates` in bookings.ts.
- * @param bookings every booking
- * @param message the message to trace sideways from
- */
-export const relatedBookings = (bookings: Booking[], message: Message): Booking[] =>
-	message.relatedBookingIds
-		.map((id) => bookings.find((booking) => booking.id === id))
-		// A related booking can have been permanently deleted since.
-		.filter((booking): booking is Booking => booking !== undefined)
-
-/**
- * The already-loaded message that created a booking, if it is in the list. The
- * list caps at 200 rows, so a null here means "not loaded", not "does not
- * exist" — the caller falls back to findMessageBySourceId.
- * @param messages the loaded messages
- * @param booking the booking to trace back from
- */
-export const messageForBooking = (messages: Message[], booking: Booking): Message | null => {
-	if (booking.sourceMessageId === null) {
-		return null
-	}
-	return messages.find((message) => message.messageId === booking.sourceMessageId) ?? null
-}
-
-/**
- * Find an entity by id, for rendering whatever the route points at.
- * @param items the loaded entities
- * @param id the id to find
- */
-export const byId = <T extends { id: number }>(items: T[], id: number): T | null =>
-	items.find((item) => item.id === id) ?? null
+/** The part of a record that names it. */
+export type Named =
+	| { type: 'booking', item: Pick<BookingBase, 'title' | 'type'> }
+	| { type: 'trip', item: Pick<Trip, 'name'> }
+	| { type: 'message', item: Pick<MessageSummary, 'subject' | 'messageId'> }
 
 /**
  * A short label for a detail target, used on the sidebar's back button ("← Fw:
- * Your booking"). Kept here so the label and the route are produced from the
- * same place.
- * @param type the kind of entity
- * @param item the entity itself
+ * Your booking").
+ * @param target the record and what kind it is
  */
-export const detailLabel = (type: DetailType, item: Booking | Trip | Message): string => {
-	switch (type) {
+export const detailLabel = (target: Named): string => {
+	switch (target.type) {
 	case 'booking':
-		return decodeHtmlEntities((item as Booking).title || (item as Booking).type)
+		return decodeHtmlEntities(target.item.title || target.item.type)
 	case 'trip':
-		return decodeHtmlEntities((item as Trip).name)
+		return decodeHtmlEntities(target.item.name)
 	case 'message':
-		return (item as Message).subject || (item as Message).messageId
+		return target.item.subject || target.item.messageId
 	}
 }

@@ -129,10 +129,16 @@ and the wording lives in `labels.ts`.
     skips an individual leg with no `departureLocal` (the field extraction
     validates a segment by). Hotels and car rentals are never split — a stay is
     one continuous thing.
-- **Trip bars use the derived span** (`tripRows`/`tripSpan`), never
+- **Trip bars use the derived span** (`tripRows`, from the server's
+  `spanStart`/`spanEnd`), never
   `trips.start_date` — same rule as the Trips grid, so the two cannot disagree.
   A trip with no dated bookings has no span and simply is not on the calendar.
-- **Discarded and archived are hidden by default.** On a list they merely sit
+- **Bookings come by range** (`calendarRange.ts`): every day drawn, padding
+  included, with their `details` for the legs. Ranges are remembered until
+  `reload()`, and the old month's bars stay until the new ones are in. One
+  request returns at most 500; past that the view says some are missing.
+- **Discarded and archived are hidden by default** (`filter=visible`, so they are
+  not even fetched). On a list they merely sit
   there; here they would take lanes from the bookings that matter. An
   `NcCheckboxRadioSwitch type="switch"` in the toolbar reveals them — a switch
   rather than a button because it turns a persistent condition on and off rather

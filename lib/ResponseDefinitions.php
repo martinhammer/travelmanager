@@ -28,6 +28,38 @@ namespace OCA\TravelManager;
  *     confirmedAt: string|null,
  * }
  *
+ * A booking as a list shows it. `details` is present only on rows asked for by
+ * date range with details=1.
+ *
+ * @psalm-type TravelManagerBookingSummary = array{
+ *     id: int,
+ *     tripId: int|null,
+ *     type: string,
+ *     provider: string|null,
+ *     bookingReference: string|null,
+ *     confirmationNumber: string|null,
+ *     title: string|null,
+ *     status: string,
+ *     reviewState: string,
+ *     confidence: float|null,
+ *     sourceMessageId: string|null,
+ *     duplicateGroupId: int|null,
+ *     details?: array<string, mixed>,
+ *     startDate: string|null,
+ *     endDate: string|null,
+ *     createdAt: string|null,
+ *     updatedAt: string|null,
+ *     confirmedAt: string|null,
+ *     hasPossibleDuplicate: bool,
+ * }
+ *
+ * @psalm-type TravelManagerBookingList = array{
+ *     items: list<TravelManagerBookingSummary>,
+ *     total: int,
+ *     offset: int,
+ *     limit: int,
+ * }
+ *
  * One PDF attachment of an email and what became of it at ingestion. `outcome`
  * is read / no_text / encrypted / failed / crashed / too_large / too_many /
  * disabled; the counts are null when the file was never opened.
@@ -61,8 +93,46 @@ namespace OCA\TravelManager;
  *     processedAt: string|null,
  * }
  *
- * The retained email body, fetched on its own so the list payload stays lean —
- * it is up to 20000 chars per message and the list returns up to 200 of them.
+ * A message as a list shows it: no model response, only whether there is one.
+ *
+ * @psalm-type TravelManagerMessageSummary = array{
+ *     id: int,
+ *     mailbox: string,
+ *     messageId: string,
+ *     subject: string|null,
+ *     sender: string|null,
+ *     status: string,
+ *     failureKind: string|null,
+ *     issueReasons: list<string>,
+ *     relatedBookingIds: list<int>,
+ *     error: string|null,
+ *     hasResponse: bool,
+ *     attempts: int,
+ *     canRetry: bool,
+ *     discarded: bool,
+ *     attachments: list<TravelManagerAttachment>,
+ *     sentAt: string|null,
+ *     processedAt: string|null,
+ * }
+ *
+ * @psalm-type TravelManagerMessageList = array{
+ *     items: list<TravelManagerMessageSummary>,
+ *     total: int,
+ *     offset: int,
+ *     limit: int,
+ * }
+ *
+ * One message in full with the bookings it is connected to: those it created,
+ * those it is about but did not create, and those its own may be the same as.
+ *
+ * @psalm-type TravelManagerMessageDetail = array{
+ *     message: TravelManagerMessage,
+ *     createdBookings: list<TravelManagerBookingSummary>,
+ *     relatedBookings: list<TravelManagerBookingSummary>,
+ *     duplicates: list<TravelManagerBookingSummary>,
+ * }
+ *
+ * The retained email body, up to 20000 characters, fetched on its own.
  *
  * @psalm-type TravelManagerMessageBody = array{
  *     id: int,
@@ -79,6 +149,45 @@ namespace OCA\TravelManager;
  *     notes: string|null,
  *     createdAt: string|null,
  *     updatedAt: string|null,
+ * }
+ *
+ * A trip with what its linked bookings add up to.
+ *
+ * @psalm-type TravelManagerTripSummary = array{
+ *     id: int,
+ *     name: string,
+ *     type: string|null,
+ *     color: string|null,
+ *     startDate: string|null,
+ *     endDate: string|null,
+ *     notes: string|null,
+ *     createdAt: string|null,
+ *     updatedAt: string|null,
+ *     spanStart: string|null,
+ *     spanEnd: string|null,
+ *     bookingTypes: list<string>,
+ *     bookingCount: int,
+ * }
+ *
+ * @psalm-type TravelManagerTripDetail = array{
+ *     trip: TravelManagerTripSummary,
+ *     bookings: list<TravelManagerBookingSummary>,
+ * }
+ *
+ * @psalm-type TravelManagerBookingDetail = array{
+ *     booking: TravelManagerBooking,
+ *     sourceMessage: TravelManagerMessageSummary|null,
+ *     duplicates: list<TravelManagerBookingSummary>,
+ *     trip: TravelManagerTripSummary|null,
+ * }
+ *
+ * @psalm-type TravelManagerSummary = array{
+ *     draftBookings: int,
+ *     messagesNeedingAttention: int,
+ *     possibleDuplicates: int,
+ *     bookingTypes: list<string>,
+ *     messages: int,
+ *     bookings: int,
  * }
  *
  * @psalm-type TravelManagerUserSettings = array{

@@ -108,7 +108,8 @@ export type BookingDetails = JourneyDetails & CarDetails & HotelDetails & Record
 /** The user's decision about a booking, orthogonal to its provider-side status. */
 export type ReviewState = 'draft' | 'confirmed' | 'discarded' | 'archived'
 
-export interface Booking {
+/** What every form of a booking carries. */
+export interface BookingBase {
 	id: number
 	tripId: number | null
 	type: string
@@ -126,11 +127,9 @@ export interface Booking {
 	/**
 	 * The group of maybe-the-same bookings this one belongs to, or null. A group
 	 * rather than a pointer at one other booking: three emails about one booking
-	 * is ordinary, and every member has to see every other. See
-	 * `possibleDuplicates` in bookings.ts.
+	 * is ordinary, and every member has to see every other.
 	 */
 	duplicateGroupId: number | null
-	details: BookingDetails
 	startDate: string | null
 	endDate: string | null
 	createdAt: string | null
@@ -138,7 +137,31 @@ export interface Booking {
 	confirmedAt: string | null
 }
 
-/** One row of the ingestion ledger: an email that was read from the mailbox. */
+/** A booking in full, with its type-specific details. */
+export interface Booking extends BookingBase {
+	details: BookingDetails
+}
+
+/** A booking as a list row: no details. */
+export interface BookingSummary extends BookingBase {
+	/** Another booking that is neither discarded nor archived may be the same one. */
+	hasPossibleDuplicate: boolean
+}
+
+/** A booking as the calendar draws it: its legs are in the details. */
+export interface CalendarBooking extends BookingSummary {
+	details: BookingDetails
+}
+
+/** One page of a list the server filters and sorts. */
+export interface Page<T> {
+	items: T[]
+	/** How many rows match the filter, on every page together. */
+	total: number
+	offset: number
+	limit: number
+}
+
 /** One PDF attachment of an email, as recorded when the email was read. */
 export interface MessageAttachment {
 	filename: string | null
@@ -153,7 +176,11 @@ export interface MessageAttachment {
 	truncated: boolean
 }
 
-export interface Message {
+/**
+ * One row of the ingestion ledger, an email that was read from the mailbox, as a
+ * list shows it.
+ */
+export interface MessageSummary {
 	id: number
 	mailbox: string
 	messageId: string
@@ -167,12 +194,12 @@ export interface Message {
 	/**
 	 * Bookings this email is about but did not create, because they already
 	 * existed. Possible duplicates are *not* here — those are a booking-to-booking
-	 * relation and live on `Booking.possibleDuplicateOf`.
+	 * relation.
 	 */
 	relatedBookingIds: number[]
 	error: string | null
-	/** Raw model output from the last attempt (truncated server-side). */
-	lastResponse: string | null
+	/** Whether the model's response is kept; it comes with the full message. */
+	hasResponse: boolean
 	attempts: number
 	/** False once the retained body has been dropped — no re-extraction possible. */
 	canRetry: boolean
@@ -191,6 +218,12 @@ export interface Message {
 	processedAt: string | null
 }
 
+/** A message in full. */
+export interface Message extends Omit<MessageSummary, 'hasResponse'> {
+	/** Raw model output from the last attempt (truncated server-side). */
+	lastResponse: string | null
+}
+
 /** What a trip is for. Open to growth — see Trip::TYPES server-side. */
 export type TripType = 'work' | 'leisure'
 
@@ -206,10 +239,96 @@ export interface Trip {
 	notes: string | null
 }
 
+/** A trip with what its linked bookings add up to. */
+export interface TripSummary extends Trip {
+	/** Earliest start among the bookings, YYYY-MM-DD, or null when none is dated. */
+	spanStart: string | null
+	spanEnd: string | null
+	/** Distinct types, sorted. */
+	bookingTypes: string[]
+	bookingCount: number
+}
+
+/** A booking with everything its panel links to. */
+export interface BookingDetail {
+	booking: Booking
+	sourceMessage: MessageSummary | null
+	/** Other live bookings it may be the same as. */
+	duplicates: BookingSummary[]
+	trip: TripSummary | null
+}
+
+/** A trip with its bookings in travel order. */
+export interface TripDetail {
+	trip: TripSummary
+	bookings: BookingSummary[]
+}
+
+/** A message with everything its panel and its expanded row need. */
+export interface MessageDetail {
+	message: Message
+	createdBookings: BookingSummary[]
+	/** Bookings it is about but did not create. */
+	relatedBookings: BookingSummary[]
+	/** Live bookings that those it created may be the same as. */
+	duplicates: BookingSummary[]
+}
+
+/** The counts the client cannot make, since it holds only the loaded pages. */
+export interface Summary {
+	draftBookings: number
+	messagesNeedingAttention: number
+	possibleDuplicates: number
+	bookingTypes: string[]
+	messages: number
+	bookings: number
+}
+
 const unwrap = <T>(data: { ocs: { data: T } }): T => data.ocs.data
 
-export const listBookings = async (reviewState?: ReviewState): Promise<Booking[]> => {
-	const res = await axios.get(base('bookings'), { params: reviewState ? { reviewState } : {} })
+export const fetchSummary = async (): Promise<Summary> => {
+	const res = await axios.get(base('summary'))
+	return unwrap(res.data)
+}
+
+/** Which bookings, in what order. See `GET /api/bookings` for the values. */
+export interface BookingListParams {
+	filter?: string
+	type?: string
+	/** A trip id, 'none', or 'link:<id>' for what the link dialog offers. */
+	trip?: string
+	sort: string
+	direction: string
+	/** The viewer's local date: the server must not guess a timezone. */
+	today: string
+}
+
+export const listBookings = async (
+	params: BookingListParams,
+	range: { offset: number, limit: number },
+): Promise<Page<BookingSummary>> => {
+	const res = await axios.get(base('bookings'), { params: { ...params, ...range } })
+	return unwrap(res.data)
+}
+
+/**
+ * The bookings overlapping a range of days, with their details.
+ * @param range the range
+ * @param range.from first day, YYYY-MM-DD
+ * @param range.to last day, inclusive
+ * @param range.showAll whether to include discarded and archived bookings
+ */
+export const listCalendarBookings = async (
+	{ from, to, showAll }: { from: string, to: string, showAll: boolean },
+): Promise<Page<CalendarBooking>> => {
+	const res = await axios.get(base('bookings'), {
+		params: { from, to, details: 1, filter: showAll ? 'all' : 'visible' },
+	})
+	return unwrap(res.data)
+}
+
+export const fetchBooking = async (id: number): Promise<BookingDetail> => {
+	const res = await axios.get(base(`bookings/${id}`))
 	return unwrap(res.data)
 }
 
@@ -252,20 +371,24 @@ export const assignBookingToTrip = async (id: number, tripId: number | null): Pr
 	return unwrap(res.data)
 }
 
-export const listMessages = async (status?: string): Promise<Message[]> => {
-	const res = await axios.get(base('messages'), { params: status ? { status } : {} })
+/** Which messages, in what order. See `GET /api/messages` for the values. */
+export interface MessageListParams {
+	filter: string
+	sort: string
+	direction: string
+}
+
+export const listMessages = async (
+	params: MessageListParams,
+	range: { offset: number, limit: number },
+): Promise<Page<MessageSummary>> => {
+	const res = await axios.get(base('messages'), { params: { ...params, ...range } })
 	return unwrap(res.data)
 }
 
-/**
- * Find the ingested message with a given RFC Message-ID, or null. Used when a
- * booking's source email is older than the message list's page, so it was never
- * loaded — the list caps at 200 rows.
- * @param messageId the RFC Message-ID to look up
- */
-export const findMessageBySourceId = async (messageId: string): Promise<Message | null> => {
-	const res = await axios.get(base('messages'), { params: { messageId } })
-	return unwrap<Message[]>(res.data)[0] ?? null
+export const fetchMessage = async (id: number): Promise<MessageDetail> => {
+	const res = await axios.get(base(`messages/${id}`))
+	return unwrap(res.data)
 }
 
 /**
@@ -301,8 +424,13 @@ export const discardMessage = async (id: number, discarded: boolean): Promise<Me
 	return unwrap(res.data)
 }
 
-export const listTrips = async (): Promise<Trip[]> => {
+export const listTrips = async (): Promise<TripSummary[]> => {
 	const res = await axios.get(base('trips'))
+	return unwrap(res.data)
+}
+
+export const fetchTrip = async (id: number): Promise<TripDetail> => {
+	const res = await axios.get(base(`trips/${id}`))
 	return unwrap(res.data)
 }
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { watch } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import ContentDuplicateIcon from 'vue-material-design-icons/ContentDuplicate.vue'
@@ -8,18 +8,20 @@ import { t } from '@nextcloud/l10n'
 import {
 	type BookingSort,
 	BOOKING_COLUMNS,
+	bookingListParams,
 	bookingSpan,
 	decodeHtmlEntities,
-	filterBookings,
-	hasPossibleDuplicate,
-	sortBookings,
+	passesReviewFilter,
 } from './bookings'
 import GridSortMenu from './GridSortMenu.vue'
 import RefreshButton from './RefreshButton.vue'
+import ListFooter from './ListFooter.vue'
 import { formatTimestamp, nextSortDirection, sortMarker } from './grid'
 import { bookingStatusLabel, reviewStateLabel, travelSortLabel, typeName } from './labels'
-import { bookingsList, isOpen, openDetail, route } from './navigation'
-import { availableTypes, bookings, loading, tripColors, tripNames } from './store'
+import { bookingsList, isOpen, openDetail } from './navigation'
+import { availableTypes, bookingsWindow, summary, tripColors, tripNames } from './store'
+import { useListView } from './useListView'
+import { useOpenedRecord } from './useOpenedRecord'
 
 // Kept in navigation.ts, so the filters and the order survive a visit to
 // another view.
@@ -34,36 +36,31 @@ watch(availableTypes, (types) => {
 	}
 }, { immediate: true })
 
+const { items, loading, failed } = bookingsWindow
+
+// After the reset above, so a type that is gone is never asked for.
+useListView(bookingsWindow, () => bookingListParams({
+	filter: filter.value,
+	type: type.value,
+	sort: sort.value,
+	direction: direction.value,
+}), [filter, type, sort, direction])
+
 // The filters are remembered across views, so they can hide the booking just
-// opened — from another view, or a link in the panel. Opening something
-// outranks a filter set earlier, so whichever filter hides it goes back to
-// all. Only on opening, never on a data change: confirming a draft while
-// filtered to drafts must not throw the queue back to "All" every time.
-watch(() => route.value.detail, (detail) => {
-	if (detail?.type !== 'booking') {
+// opened from another one. Opening it outranks them: whichever hides it goes
+// back to all. Its row can still be further down than the loaded ones.
+useOpenedRecord((record) => {
+	if (record.type !== 'booking') {
 		return
 	}
-	const shows = (reviewState: string, bookingType: string): boolean =>
-		filterBookings(bookings.value, reviewState, bookingType).some((b) => b.id === detail.id)
-	// Unknown (not loaded, or gone): nothing to judge, so nothing to undo.
-	if (!shows('all', 'all')) {
-		return
-	}
-	if (!shows(filter.value, 'all')) {
+	const { booking, duplicates } = record.data
+	if (!passesReviewFilter(filter.value, booking, duplicates.length > 0)) {
 		filter.value = 'all'
 	}
-	if (!shows('all', type.value)) {
+	if (type.value !== 'all' && type.value !== booking.type) {
 		type.value = 'all'
 	}
-}, { immediate: true })
-
-const filtered = computed(() => sortBookings(
-	filterBookings(bookings.value, filter.value, type.value),
-	sort.value,
-	direction.value,
-	new Date(),
-	tripNames.value,
-))
+})
 
 const tripNameFor = (tripId: number | null): string =>
 	tripId === null ? '' : (tripNames.value[tripId] ?? '')
@@ -148,9 +145,12 @@ const isMobile = useIsMobile()
 				{{ typeName(value) }}
 			</NcButton>
 		</div>
-		<NcEmptyContent v-if="!loading && filtered.length === 0"
-			:name="bookings.length === 0 ? t('travelmanager', 'Nothing here yet') : t('travelmanager', 'Nothing matches these filters')"
-			:description="bookings.length === 0
+		<NcEmptyContent v-if="failed && items.length === 0"
+			:name="t('travelmanager', 'Could not load the bookings')"
+			:description="t('travelmanager', 'Refresh to try again.')" />
+		<NcEmptyContent v-else-if="!loading && items.length === 0"
+			:name="summary.bookings === 0 ? t('travelmanager', 'Nothing here yet') : t('travelmanager', 'Nothing matches these filters')"
+			:description="summary.bookings === 0
 				? t('travelmanager', 'Travel bookings extracted from your mailbox will appear here as drafts.')
 				: t('travelmanager', 'Try a different filter to see your other bookings.')" />
 
@@ -159,7 +159,7 @@ const isMobile = useIsMobile()
 		     booking is shown and acted on in the detail panel, which is strictly
 		     richer than the row body used to be and is the only place carrying the
 		     trail back to the source email. -->
-		<div v-if="filtered.length > 0" :class="['tm-row-summary', 'tm-grid-header', $style.columns]">
+		<div v-if="items.length > 0" :class="['tm-row-summary', 'tm-grid-header', $style.columns]">
 			<button v-for="column in columns"
 				:key="column.key"
 				type="button"
@@ -172,8 +172,8 @@ const isMobile = useIsMobile()
 				</span>
 			</button>
 		</div>
-		<ol v-if="filtered.length > 0" class="tm-rows">
-			<li v-for="item in filtered" :key="item.id">
+		<ol v-if="items.length > 0" class="tm-rows">
+			<li v-for="item in items" :key="item.id">
 				<!-- The click handler on the row is a mouse convenience; the title
 				     button is the real control, so the row stays keyboard- and
 				     screen-reader-operable without claiming to be a widget it is not. -->
@@ -196,7 +196,7 @@ const isMobile = useIsMobile()
 							@click.stop.prevent="openDetail('booking', item.id)">
 							{{ item.title ? decodeHtmlEntities(item.title) : typeName(item.type) }}
 						</button>
-						<ContentDuplicateIcon v-if="hasPossibleDuplicate(bookings, item)"
+						<ContentDuplicateIcon v-if="item.hasPossibleDuplicate"
 							:class="$style.duplicate"
 							:size="16"
 							:title="t('travelmanager', 'May be the same as another booking')" />
@@ -232,6 +232,7 @@ const isMobile = useIsMobile()
 				</div>
 			</li>
 		</ol>
+		<ListFooter :list="bookingsWindow" />
 	</div>
 </template>
 

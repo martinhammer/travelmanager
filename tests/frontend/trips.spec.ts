@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Booking, Trip } from '../../src/api'
+import type { Booking, Trip, TripSummary } from '../../src/api'
 import {
 	TRIP_TYPES,
 	canCreateTrip,
@@ -9,8 +9,7 @@ import {
 	isTripType,
 	suggestedTrips,
 	tripPeriod,
-	tripRows,
-	tripSpan,
+	tripRows as rowsFromSummaries,
 } from '../../src/trips'
 
 const now = new Date('2026-08-14T12:00:00Z')
@@ -38,6 +37,7 @@ const booking = (overrides: Partial<Booking> = {}): Booking => ({
 	reviewState: 'draft',
 	confidence: null,
 	sourceMessageId: null,
+	duplicateGroupId: null,
 	details: {},
 	startDate: null,
 	endDate: null,
@@ -47,30 +47,24 @@ const booking = (overrides: Partial<Booking> = {}): Booking => ({
 	...overrides,
 })
 
-describe('tripSpan', () => {
-	it('spans the earliest start to the latest end across bookings', () => {
-		const span = tripSpan([
-			booking({ startDate: '2026-09-05T10:00:00', endDate: '2026-09-05T14:00:00' }),
-			booking({ startDate: '2026-09-01T08:00:00', endDate: '2026-09-03T11:00:00' }),
-		])
-		expect(span).toEqual({ start: '2026-09-01T08:00:00', end: '2026-09-05T14:00:00' })
-	})
+// What the server adds to a trip, so the cases below can be written as bookings.
+// How it really does that is BookingMapper::findTripFacts' test.
+const summary = (item: Trip, linked: Booking[]): TripSummary => {
+	const days = linked.flatMap((b) => [b.startDate, b.endDate ?? b.startDate])
+		.filter((day): day is string => day !== null)
+		.map((day) => day.slice(0, 10))
+		.sort()
+	return {
+		...item,
+		spanStart: days[0] ?? null,
+		spanEnd: days.at(-1) ?? null,
+		bookingTypes: [...new Set(linked.map((b) => b.type))].sort(),
+		bookingCount: linked.length,
+	}
+}
 
-	it('lets a booking with no end date still extend the trip', () => {
-		// A one-day car hire at the far end of a trip must not be invisible just
-		// because it has no explicit end.
-		const span = tripSpan([
-			booking({ startDate: '2026-09-01T08:00:00', endDate: '2026-09-03T11:00:00' }),
-			booking({ startDate: '2026-09-06T09:00:00', endDate: null }),
-		])
-		expect(span.end).toBe('2026-09-06T09:00:00')
-	})
-
-	it('is empty when nothing linked carries a date', () => {
-		expect(tripSpan([booking({ startDate: null })])).toEqual({ start: null, end: null })
-		expect(tripSpan([])).toEqual({ start: null, end: null })
-	})
-})
+const tripRows = (trips: Trip[], bookings: Booking[], at: Date = now): ReturnType<typeof rowsFromSummaries> =>
+	rowsFromSummaries(trips.map((item) => summary(item, bookings.filter((b) => b.tripId === item.id))), at)
 
 describe('tripPeriod', () => {
 	it('places a trip either side of, or across, today', () => {
@@ -104,48 +98,25 @@ describe('tripPeriod', () => {
 })
 
 describe('tripRows', () => {
-	const bookings = [
-		booking({ id: 1, tripId: 1, type: 'flight', startDate: '2026-09-01T08:00:00', endDate: '2026-09-01T10:00:00' }),
-		booking({ id: 2, tripId: 1, type: 'accommodation', startDate: '2026-09-01T15:00:00', endDate: '2026-09-05T11:00:00' }),
-		booking({ id: 3, tripId: 1, type: 'flight', startDate: '2026-09-05T18:00:00', endDate: '2026-09-05T20:00:00' }),
-		booking({ id: 4, tripId: 2, type: 'car_rental', startDate: '2026-06-01T09:00:00', endDate: null }),
-	]
-
-	it('lists the bookings in travel order, not the order they were ingested', () => {
-		// The API returns newest-ingested first, so the outbound flight would
-		// otherwise show up last.
-		const shuffled = [bookings[2], bookings[0], bookings[1]]
-		const [row] = tripRows([trip({ id: 1 })], shuffled, now)
-		expect(row.bookings.map((b) => b.id)).toEqual([1, 2, 3])
+	it('takes the dates of the bookings, not the stored ones, which go stale', () => {
+		const [row] = rowsFromSummaries([{
+			...trip({ startDate: '2030-01-01T00:00:00', endDate: '2030-01-09T00:00:00' }),
+			spanStart: '2026-06-01',
+			spanEnd: '2026-06-03',
+			bookingTypes: ['accommodation', 'flight'],
+			bookingCount: 4,
+		}], now)
+		expect(row).toMatchObject({
+			start: '2026-06-01',
+			end: '2026-06-03',
+			types: ['accommodation', 'flight'],
+			bookingCount: 4,
+			period: 'past',
+		})
 	})
 
-	it('puts a booking with no dates last, having nowhere else to put it', () => {
-		const withUndated = [...bookings, booking({ id: 5, tripId: 1, startDate: null })]
-		const [row] = tripRows([trip({ id: 1 })], withUndated, now)
-		expect(row.bookings.at(-1)?.id).toBe(5)
-	})
-
-	it('derives span, distinct types and period from the linked bookings', () => {
-		const [first] = tripRows([trip({ id: 1 })], bookings, now)
-		expect(first.bookings.map((b) => b.id)).toEqual([1, 2, 3])
-		expect(first.start).toBe('2026-09-01T08:00:00')
-		expect(first.end).toBe('2026-09-05T20:00:00')
-		// Two flights, one hotel — one lozenge per distinct type, not per booking.
-		expect(first.types).toEqual(['accommodation', 'flight'])
-		expect(first.period).toBe('future')
-	})
-
-	it('ignores the stored trip dates, which go stale as bookings move', () => {
-		const [row] = tripRows([trip({ id: 2, startDate: '2030-01-01T00:00:00' })], bookings, now)
-		expect(row.start).toBe('2026-06-01T09:00:00')
-		expect(row.period).toBe('past')
-	})
-
-	it('gives an empty trip no dates and no types', () => {
-		const [row] = tripRows([trip({ id: 99 })], bookings, now)
-		expect(row.bookings).toEqual([])
-		expect(row.types).toEqual([])
-		expect(row.period).toBe('undated')
+	it('gives an empty trip no period to be in', () => {
+		expect(tripRows([trip()], [])[0]).toMatchObject({ start: null, types: [], bookingCount: 0, period: 'undated' })
 	})
 })
 

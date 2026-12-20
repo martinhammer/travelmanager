@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
@@ -7,44 +7,102 @@ import PaperclipIcon from 'vue-material-design-icons/Paperclip.vue'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { useIsMobile } from '@nextcloud/vue/composables/useIsMobile'
 import { t } from '@nextcloud/l10n'
-import { discardMessage, fetchMessageBody, retryMessage } from './api'
+import type { MessageDetail, MessageSummary } from './api'
+import { discardMessage, fetchMessage, fetchMessageBody, retryMessage } from './api'
 import GridSortMenu from './GridSortMenu.vue'
+import ListFooter from './ListFooter.vue'
 import RefreshButton from './RefreshButton.vue'
 import { formatTimestamp, nextSortDirection, sortMarker } from './grid'
 import {
 	type MessageSort,
 	MESSAGE_COLUMNS,
-	filterMessagesByStatus,
 	hasDetails,
 	messageDetails,
 	messageNotices,
 	readAttachments,
 	messageStatusLabel,
+	passesMessageFilter,
 	retryable,
 	unresolved,
-	sortMessages,
 } from './messages'
 import { isOpen, messagesList, openDetail, route } from './navigation'
 import { refusalMessage } from './backup'
-import { bookingsFromMessage } from './detail'
-import { bookings, loading, messages, reload } from './store'
+import { messagesWindow, reload, summary } from './store'
+import { useListView } from './useListView'
+import { useOpenedRecord } from './useOpenedRecord'
 
 // Kept in navigation.ts, so the filter and the order survive a visit to
 // another view.
 const { filter, sort, direction } = messagesList
 
-// The filter is remembered across views, so it can hide the email just
-// opened, and its row is the only place its prompt and response are shown.
-// Opening it clears the filter; only on opening, as in BookingsView. Before
-// revealRoutedMessage, which needs the row to be there.
-watch(() => route.value.detail, (detail) => {
-	if (detail?.type === 'message'
-		&& filter.value !== 'all'
-		&& messages.value.some((m) => m.id === detail.id)
-		&& !filterMessagesByStatus(messages.value, filter.value).some((m) => m.id === detail.id)) {
+const { items, loading, failed } = messagesWindow
+
+// What an expanded row shows beyond its columns: the model's response and the
+// bookings the email made. Kept until the next reload(), which re-reads it for
+// the rows that are open.
+const details = ref<Record<number, MessageDetail | 'failed'>>({})
+const expanded = new Set<number>()
+
+const loadMessage = async (id: number): Promise<void> => {
+	try {
+		details.value[id] = await fetchMessage(id)
+	} catch (e) {
+		// Said in the row, where it belongs, as for the raw message below.
+		details.value[id] = 'failed'
+	}
+}
+
+const onRowToggle = (id: number, event: Event): void => {
+	if (!(event.target as HTMLDetailsElement).open) {
+		expanded.delete(id)
+		return
+	}
+	expanded.add(id)
+	if (details.value[id] === undefined || details.value[id] === 'failed') {
+		loadMessage(id)
+	}
+}
+
+const refreshDetails = async (): Promise<void> => {
+	const open = items.value.map((item) => item.id).filter((id) => expanded.has(id))
+	// The open ones keep what they show until the new version is in.
+	details.value = Object.fromEntries(open
+		.filter((id) => details.value[id] !== undefined)
+		.map((id) => [id, details.value[id]!]))
+	await Promise.all(open.map(loadMessage))
+}
+
+const detailOf = (id: number): MessageDetail | null => {
+	const loaded = details.value[id]
+	return loaded === undefined || loaded === 'failed' ? null : loaded
+}
+
+const responseText = (item: MessageSummary): string => {
+	const loaded = details.value[item.id]
+	if (loaded !== undefined && loaded !== 'failed') {
+		return messageDetails(loaded.message)
+	}
+	// The row already has the outcome in words, which for a related email names
+	// the booking it matched. Only the response itself has to be fetched.
+	return [item.error, loaded === 'failed'
+		? t('travelmanager', 'Could not load the model response.')
+		: t('travelmanager', 'Loading…')].filter(Boolean).join('\n\n')
+}
+
+const listSettled = useListView(messagesWindow, () => ({
+	filter: filter.value,
+	sort: sort.value,
+	direction: direction.value,
+}), [filter, sort, direction], refreshDetails)
+
+// The filter is remembered across views, so it can hide the email just opened,
+// and its row is the only place its prompt and response are shown. Opening it
+// clears the filter, as in BookingsView.
+const filterChecked = useOpenedRecord((record) => {
+	if (record.type === 'message' && !passesMessageFilter(filter.value, record.data.message)) {
 		filter.value = 'all'
 	}
-}, { immediate: true })
+})
 
 /**
  * Open the row the route points at, and bring it into view.
@@ -71,9 +129,13 @@ const revealRoutedMessage = async (): Promise<void> => {
 	if (detail?.type !== 'message') {
 		return
 	}
-	// The row may not exist yet on a fresh mount, or at all when the email is
-	// older than the list's page — in which case there is nothing to reveal.
+	await filterChecked
+	// Lets a cleared filter start its load, and then the new rows be drawn.
 	await nextTick()
+	await listSettled()
+	await nextTick()
+	// There may still be no such row: the email can be further down than the
+	// loaded page. The panel shows it either way.
 	const row = rows.value?.querySelector<HTMLDetailsElement>(`details[data-message="${detail.id}"]`)
 	if (row === null || row === undefined) {
 		return
@@ -84,12 +146,6 @@ const revealRoutedMessage = async (): Promise<void> => {
 }
 
 onMounted(revealRoutedMessage)
-
-const visible = computed(() => sortMessages(
-	filterMessagesByStatus(messages.value, filter.value),
-	sort.value,
-	direction.value,
-))
 
 const columnLabels: Record<MessageSort, string> = {
 	subject: t('travelmanager', 'Subject'),
@@ -231,13 +287,16 @@ const isMobile = useIsMobile()
 				{{ chip.label }}
 			</NcButton>
 		</div>
-		<NcEmptyContent v-if="!loading && visible.length === 0"
-			:name="messages.length === 0 ? t('travelmanager', 'Nothing ingested yet') : t('travelmanager', 'Nothing matches this filter')"
-			:description="messages.length === 0
+		<NcEmptyContent v-if="failed && items.length === 0"
+			:name="t('travelmanager', 'Could not load the messages')"
+			:description="t('travelmanager', 'Refresh to try again.')" />
+		<NcEmptyContent v-else-if="!loading && items.length === 0"
+			:name="summary.messages === 0 ? t('travelmanager', 'Nothing ingested yet') : t('travelmanager', 'Nothing matches this filter')"
+			:description="summary.messages === 0
 				? t('travelmanager', 'Emails read from your travel mailbox will be listed here.')
 				: t('travelmanager', 'Try a different filter to see the other messages.')" />
 
-		<div v-if="visible.length > 0" :class="['tm-row-summary', 'tm-grid-header', $style.columns]">
+		<div v-if="items.length > 0" :class="['tm-row-summary', 'tm-grid-header', $style.columns]">
 			<span aria-hidden="true" />
 			<button v-for="column in columns"
 				:key="column.key"
@@ -252,13 +311,14 @@ const isMobile = useIsMobile()
 		</div>
 		<!-- Dropped entirely when empty, not just left without rows: its own
 		     top/bottom rules would otherwise collapse into a stray line. -->
-		<ol v-if="visible.length > 0" ref="rows" class="tm-rows">
-			<li v-for="item in visible" :key="item.id">
+		<ol v-if="items.length > 0" ref="rows" class="tm-rows">
+			<li v-for="item in items" :key="item.id">
 				<details :data-message="item.id"
 					:class="['tm-row', {
 						'tm-row-selected': isOpen('message', item.id),
 						'tm-muted': item.discarded,
-					}]">
+					}]"
+					@toggle="onRowToggle(item.id, $event)">
 					<summary :class="['tm-row-summary', $style.columns]">
 						<svg class="tm-chevron"
 							viewBox="0 0 24 24"
@@ -312,7 +372,7 @@ const isMobile = useIsMobile()
 						<!-- No metadata repeated here: the grid row above already carries
 						     From/dates/attempts. What the body adds is what does not fit a
 						     column — why it failed, and the retry. -->
-						<NcNoteCard v-for="(notice, i) in messageNotices(item, bookingsFromMessage(bookings, item), bookings)"
+						<NcNoteCard v-for="(notice, i) in messageNotices(item, detailOf(item.id)?.createdBookings)"
 							:key="i"
 							class="tm-notice"
 							:type="notice.type"
@@ -344,11 +404,13 @@ const isMobile = useIsMobile()
 							<summary>{{ t('travelmanager', 'Model response') }}</summary>
 							<div :class="$style.textBox">
 								<span :class="$style.copyButton">
-									<NcButton variant="secondary" @click="copyText(messageDetails(item))">
+									<NcButton variant="secondary"
+										:disabled="detailOf(item.id) === null"
+										@click="copyText(responseText(item))">
 										{{ t('travelmanager', 'Copy') }}
 									</NcButton>
 								</span>
-								<pre :class="$style.text">{{ messageDetails(item) }}</pre>
+								<pre :class="$style.text">{{ responseText(item) }}</pre>
 							</div>
 						</details>
 						<div class="tm-actions">
@@ -389,6 +451,7 @@ const isMobile = useIsMobile()
 				</details>
 			</li>
 		</ol>
+		<ListFooter :list="messagesWindow" />
 	</div>
 </template>
 

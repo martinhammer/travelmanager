@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace OCA\TravelManager\Controller;
 
 use OCA\TravelManager\Service\BookingService;
+use OCA\TravelManager\Service\Dto\BookingSummary;
+use OCA\TravelManager\Service\Dto\TripSummary;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\ApiRoute;
@@ -17,6 +19,8 @@ use OCP\IRequest;
 
 /**
  * @psalm-import-type TravelManagerTrip from \OCA\TravelManager\ResponseDefinitions
+ * @psalm-import-type TravelManagerTripDetail from \OCA\TravelManager\ResponseDefinitions
+ * @psalm-import-type TravelManagerTripSummary from \OCA\TravelManager\ResponseDefinitions
  *
  * @psalm-suppress UnusedClass
  */
@@ -31,17 +35,46 @@ class TripController extends OCSController {
 	}
 
 	/**
-	 * List the current user's trips
+	 * List all of the current user's trips, each with the dates, types and number of its bookings
 	 *
-	 * @return DataResponse<Http::STATUS_OK, list<TravelManagerTrip>, array{}>
+	 * @return DataResponse<Http::STATUS_OK, list<TravelManagerTripSummary>, array{}>
 	 *
 	 * 200: Trips returned
 	 */
 	#[NoAdminRequired]
 	#[ApiRoute(verb: 'GET', url: '/api/trips')]
 	public function index(): DataResponse {
-		$trips = array_values(array_map(static fn ($t): array => $t->jsonSerialize(), $this->bookingService->listTrips($this->uid())));
-		return new DataResponse($trips);
+		return new DataResponse(array_map(
+			static fn (TripSummary $t): array => $t->jsonSerialize(),
+			$this->bookingService->listTrips($this->uid()),
+		));
+	}
+
+	/**
+	 * Get a trip with its bookings in travel order
+	 *
+	 * @param int $id Id of the trip
+	 * @return DataResponse<Http::STATUS_OK, TravelManagerTripDetail, array{}>
+	 * @throws OCSNotFoundException Trip not found
+	 *
+	 * 200: Trip returned
+	 * 404: Trip not found
+	 */
+	#[NoAdminRequired]
+	#[ApiRoute(verb: 'GET', url: '/api/trips/{id}')]
+	public function show(int $id): DataResponse {
+		try {
+			$trip = $this->bookingService->getTrip($this->uid(), $id);
+		} catch (DoesNotExistException) {
+			throw new OCSNotFoundException();
+		}
+		return new DataResponse([
+			'trip' => $trip->jsonSerialize(),
+			'bookings' => array_map(
+				static fn (BookingSummary $b): array => $b->jsonSerialize(),
+				$this->bookingService->bookingsOfTrip($this->uid(), $id),
+			),
+		]);
 	}
 
 	/**

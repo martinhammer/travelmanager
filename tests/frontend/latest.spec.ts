@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { latestOnly } from '../../src/latest'
+import { lastStarted, latestOnly } from '../../src/latest'
 
 describe('latestOnly', () => {
 	it('lets only the most recent of overlapping calls act', () => {
@@ -24,5 +24,26 @@ describe('latestOnly', () => {
 		const fromA = a()
 		b()
 		expect(fromA()).toBe(true)
+	})
+})
+
+describe('lastStarted', () => {
+	it('waits for work started while waiting, and does not mind a failure', async () => {
+		const { track, settled } = lastStarted()
+		let finish = (): void => {}
+		let done = false
+		const failing = track(Promise.reject(new Error('offline')))
+		const waiting = settled().then(() => {
+			done = true
+		})
+		track(new Promise<void>((resolve) => {
+			finish = resolve
+		}))
+		await expect(failing).rejects.toThrow('offline')
+		await new Promise((resolve) => setTimeout(resolve))
+		expect(done).toBe(false)
+		finish()
+		await waiting
+		expect(done).toBe(true)
 	})
 })

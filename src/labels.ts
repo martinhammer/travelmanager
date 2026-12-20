@@ -1,5 +1,5 @@
 import { t } from '@nextcloud/l10n'
-import type { Booking, ReviewState, Trip, TripType } from './api'
+import type { BookingBase, ReviewState, Trip, TripType } from './api'
 import { bookingSpan, decodeHtmlEntities } from './bookings'
 import { formatSpan } from './grid'
 import { allTripRows } from './store'
@@ -105,12 +105,12 @@ export const reviewLabels: Record<ReviewState, { action: string, done: string }>
  * @param item the booking being acted on
  * @param target the review state the button moves it to
  */
-export const actionLabel = (item: Booking, target: ReviewState): string =>
+export const actionLabel = (item: BookingBase, target: ReviewState): string =>
 	target === 'confirmed' && item.reviewState !== 'draft'
 		? t('travelmanager', 'Restore')
 		: reviewLabels[target].action
 
-export const bookingLabel = (item: Booking): string => decodeHtmlEntities(item.title || item.type)
+export const bookingLabel = (item: BookingBase): string => decodeHtmlEntities(item.title || item.type)
 
 export const tripLabel = (trip: Trip): string => decodeHtmlEntities(trip.name)
 
@@ -121,7 +121,7 @@ export const tripLabel = (trip: Trip): string => decodeHtmlEntities(trip.name)
  * cancellation or supersession is worth the reader's attention.
  * @param item the booking to describe
  */
-export const bookingMeta = (item: Booking): string => [
+export const bookingMeta = (item: BookingBase): string => [
 	typeName(item.type),
 	reviewStateLabel(item.reviewState),
 	item.status === 'active' ? null : bookingStatusLabel(item.status),
@@ -139,7 +139,7 @@ export const tripSummary = (tripId: number): string => {
 	}
 	return [
 		formatSpan(row.start, row.end) || null,
-		t('travelmanager', '{n} booking(s)', { n: row.bookings.length }),
+		t('travelmanager', '{n} booking(s)', { n: row.bookingCount }),
 	].filter(Boolean).join(' · ')
 }
 

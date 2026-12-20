@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Booking } from '../../src/api'
+import type { CalendarBooking } from '../../src/api'
 import type { TripRow } from '../../src/trips'
 import type { CalendarItem } from '../../src/calendar'
 import {
@@ -7,7 +7,6 @@ import {
 	addDays,
 	addMonths,
 	bookingItems,
-	calendarBookings,
 	compareItems,
 	contrastingText,
 	firstDraft,
@@ -28,7 +27,7 @@ import {
 	weekdayLabels,
 } from '../../src/calendar'
 
-const booking = (over: Partial<Booking> = {}): Booking => ({
+const booking = (over: Partial<CalendarBooking> = {}): CalendarBooking => ({
 	id: 1,
 	tripId: null,
 	type: 'flight',
@@ -40,6 +39,8 @@ const booking = (over: Partial<Booking> = {}): Booking => ({
 	reviewState: 'confirmed',
 	confidence: null,
 	sourceMessageId: null,
+	duplicateGroupId: null,
+	hasPossibleDuplicate: false,
 	details: {},
 	startDate: '2026-09-10T08:00:00',
 	endDate: null,
@@ -286,6 +287,11 @@ describe('what goes on the grid', () => {
 		expect(segmentLabel({})).toBe('')
 	})
 
+	it('marks every leg of a booking that may be a duplicate', () => {
+		expect(bookingItems({ ...returnTrip, hasPossibleDuplicate: true }, 'x').every((i) => i.duplicate)).toBe(true)
+		expect(bookingItems(returnTrip, 'x').some((i) => i.duplicate)).toBe(false)
+	})
+
 	it('leaves non-flight bookings as a single bar', () => {
 		// A hotel's stay is one continuous thing; there is nothing to split.
 		expect(bookingItems(booking({ type: 'accommodation', startDate: '2026-09-02', endDate: '2026-09-12' }), 'Hotel'))
@@ -331,17 +337,6 @@ describe('what goes on the grid', () => {
 			period: 'undated',
 		} as TripRow
 		expect(tripItem(row, 'Someday')).toBeNull()
-	})
-
-	it('leaves out discarded and archived bookings unless asked for everything', () => {
-		const items = [
-			booking({ id: 1, reviewState: 'draft' }),
-			booking({ id: 2, reviewState: 'confirmed' }),
-			booking({ id: 3, reviewState: 'discarded' }),
-			booking({ id: 4, reviewState: 'archived' }),
-		]
-		expect(calendarBookings(items, false).map((b) => b.id)).toEqual([1, 2])
-		expect(calendarBookings(items, true)).toHaveLength(4)
 	})
 
 	it('draws trips above bookings, then earliest, then longest', () => {

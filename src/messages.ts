@@ -1,6 +1,5 @@
-import type { Booking, Message, MessageAttachment } from './api'
-import type { SortColumn, SortDirection } from './grid'
-import { hasPossibleDuplicate } from './bookings'
+import type { BookingSummary, Message, MessageAttachment, MessageSummary } from './api'
+import type { SortColumn } from './grid'
 
 /**
  * Human labels for the ingestion ledger's statuses. The wording matters here:
@@ -37,13 +36,13 @@ const WAITING_STATUSES = ['queued', 'processing']
  * email, and the backend refuses it for that reason.
  * @param message the ledger row
  */
-export const retryable = (message: Message): boolean =>
+export const retryable = (message: MessageSummary): boolean =>
 	message.canRetry && !WAITING_STATUSES.includes(message.status)
 
 /**
  * Statuses where the app failed to get a booking out of an email that may well
- * have contained one. A fact about the pipeline, so it is the *unfiltered* half
- * of the rule — see needsAttention for the user's half.
+ * have contained one. A fact about the pipeline only: what the server counts as
+ * needing attention also leaves out what the user has discarded.
  */
 const ATTENTION_STATUSES = ['failed', 'dropped']
 
@@ -55,49 +54,31 @@ const ATTENTION_STATUSES = ['failed', 'dropped']
  * with the action.
  * @param message the ledger row
  */
-export const unresolved = (message: Message): boolean =>
+export const unresolved = (message: MessageSummary): boolean =>
 	ATTENTION_STATUSES.includes(message.status)
 
 /**
- * The rows worth a human's attention: the app failed to get a booking out of the
- * email, **and** the user has not discarded the row.
- *
- * Two axes, exactly as a booking has: `status` is what the pipeline observed and
- * `discarded` is what the user decided about it. A correct refusal — an email
- * genuinely about travel that carries no departure time — would otherwise sit in
- * this count for ever, which is how a counter gets ignored.
- * @param items the ledger rows
+ * Whether a filter lets a message through, by the rule the server lists by. For
+ * the one record that is open; the list itself comes filtered.
+ * @param filter the chip's key
+ * @param message the open message
  */
-export const needsAttention = (items: Message[]): Message[] =>
-	items.filter((m) => unresolved(m) && !m.discarded)
-
-/**
- * Filter the ledger by status. Beyond the real statuses it accepts sentinels:
- * 'all'; 'attention' for the failed/dropped rows a human should look at — the
- * reason someone opens this view in the first place; 'waiting' for everything
- * not yet answered, queued or sent; and 'discarded'.
- * @param items the ledger rows
- * @param status the status to keep, or one of the sentinels above
- */
-export const filterMessagesByStatus = (items: Message[], status: string): Message[] => {
-	if (status === 'all') {
-		return items
+export const passesMessageFilter = (
+	filter: string,
+	message: Pick<MessageSummary, 'status' | 'discarded'>,
+): boolean => {
+	switch (filter) {
+	case 'all':
+		return true
+	case 'attention':
+		return ATTENTION_STATUSES.includes(message.status) && !message.discarded
+	case 'waiting':
+		return WAITING_STATUSES.includes(message.status)
+	case 'discarded':
+		return message.discarded
+	default:
+		return message.status === filter
 	}
-	if (status === 'attention') {
-		return needsAttention(items)
-	}
-	// Discarded rows stay in every other filter, including their own status: the
-	// ledger is a record of what happened, and discarding changes what the app
-	// asks of you, not what it did. This chip is how you find them again.
-	if (status === 'discarded') {
-		return items.filter((m) => m.discarded)
-	}
-	// One chip for both: from the user's side, "queued" and "sent" are the same
-	// answer to the question they came with — it has not been read yet.
-	if (status === 'waiting') {
-		return items.filter((m) => WAITING_STATUSES.includes(m.status))
-	}
-	return items.filter((m) => m.status === status)
 }
 
 /** The grid's sortable columns — one per column heading. */
@@ -114,57 +95,6 @@ export const MESSAGE_COLUMNS: SortColumn<MessageSort>[] = [
 	{ key: 'attempts', defaultDirection: 'desc' },
 	{ key: 'status', defaultDirection: 'asc' },
 ]
-
-/**
- * The value a column sorts on. Strings sort case-insensitively so "KLM" and
- * "klm" land together; status sorts on the label shown, not the raw slug, so the
- * order matches what is on screen.
- * @param message the ledger row
- * @param sort the column to read
- */
-const sortValue = (message: Message, sort: MessageSort): string | number | null => {
-	switch (sort) {
-	case 'sender':
-		return message.sender?.toLowerCase() || null
-	case 'subject':
-		return message.subject?.toLowerCase() || null
-	case 'received':
-		return message.sentAt
-	case 'processed':
-		return message.processedAt
-	case 'attempts':
-		return message.attempts
-	case 'status':
-		return messageStatusLabel(message.status).toLowerCase()
-	}
-}
-
-/**
- * Order ledger rows by one column. Rows with no value for that column always
- * sink to the bottom, in both directions: a message with no sender is not
- * "smallest", it is simply unsortable, and flipping it to the top would bury the
- * rows you asked to see.
- * @param items the rows to order (not mutated)
- * @param sort the column to order by
- * @param direction 'asc' or 'desc'
- */
-export const sortMessages = (items: Message[], sort: MessageSort, direction: SortDirection = 'desc'): Message[] => {
-	const sign = direction === 'asc' ? 1 : -1
-	return [...items].sort((a, b) => {
-		const av = sortValue(a, sort)
-		const bv = sortValue(b, sort)
-		if (av === bv) {
-			return 0
-		}
-		if (av === null || av === '') {
-			return 1
-		}
-		if (bv === null || bv === '') {
-			return -1
-		}
-		return av < bv ? -sign : sign
-	})
-}
 
 /**
  * The self-contained troubleshooting block for a message: what went wrong next
@@ -196,8 +126,8 @@ export const messageDetails = (message: Message): string => {
  * Whether there is anything worth expanding for this row.
  * @param message the ledger row
  */
-export const hasDetails = (message: Message): boolean =>
-	Boolean(message.error) || Boolean(message.lastResponse)
+export const hasDetails = (message: MessageSummary): boolean =>
+	Boolean(message.error) || message.hasResponse
 
 /** One note card in an expanded row. `type` maps to NcNoteCard's own types. */
 export interface MessageNotice {
@@ -210,7 +140,7 @@ export interface MessageNotice {
  * outcome notices below so a fault never renders as an informational note.
  * @param message the ledger row
  */
-const failureNotice = (message: Message): MessageNotice | null => {
+const failureNotice = (message: MessageSummary): MessageNotice | null => {
 	switch (message.failureKind) {
 	case 'provider':
 		return { type: 'error', text: 'No response from AI provider' }
@@ -235,14 +165,14 @@ const failureNotice = (message: Message): MessageNotice | null => {
  */
 // Info, never warning: the row is settled, and re-raising the alarm on something
 // the user has already answered is how a notice area stops being read.
-const discardedNotice = (message: Message): MessageNotice | null => message.discarded
+const discardedNotice = (message: MessageSummary): MessageNotice | null => message.discarded
 	? {
 		type: 'info',
 		text: 'You discarded this message, so it no longer counts as needing attention. Its record is kept, which is also what stops the email being ingested again.',
 	}
 	: null
 
-const outcomeNotice = (message: Message): MessageNotice | null => {
+const outcomeNotice = (message: MessageSummary): MessageNotice | null => {
 	switch (message.status) {
 	// Says *why* it waits, because a queued row with no reason reads as stuck.
 	case 'queued':
@@ -280,7 +210,7 @@ const pageCount = (attachment: MessageAttachment): string =>
  * Whether any attachment's text went to the model with this email.
  * @param message the ledger row
  */
-export const readAttachments = (message: Message): MessageAttachment[] =>
+export const readAttachments = (message: MessageSummary): MessageAttachment[] =>
 	message.attachments.filter((attachment) => attachment.outcome === 'read')
 
 /**
@@ -292,7 +222,7 @@ export const readAttachments = (message: Message): MessageAttachment[] =>
  * went wrong; the admin's switch is a decision, not a fault, so it is info.
  * @param message the ledger row
  */
-const attachmentNotices = (message: Message): MessageNotice[] => {
+const attachmentNotices = (message: MessageSummary): MessageNotice[] => {
 	const notices: MessageNotice[] = []
 	const read = readAttachments(message)
 	if (read.length > 0) {
@@ -347,11 +277,9 @@ const attachmentNotices = (message: Message): MessageNotice[] => {
  * A row can warrant more than one: a booking can be saved *and* have come from a
  * response we repaired.
  * @param message the ledger row
- * @param created the bookings this message produced (see bookingsFromMessage)
- * @param allBookings every booking, since whether one still has a partner to
- *   compare with depends on the others
+ * @param created the bookings this message produced
  */
-export const messageNotices = (message: Message, created: Booking[] = [], allBookings: Booking[] = created): MessageNotice[] => {
+export const messageNotices = (message: MessageSummary, created: BookingSummary[] = []): MessageNotice[] => {
 	// The discard sits directly after the outcome it answers: the failure is still
 	// described in full (that is what prompt tuning reads), and this says what the
 	// user decided about it.
@@ -368,12 +296,12 @@ export const messageNotices = (message: Message, created: Booking[] = [], allBoo
 	// know. The wording says the booking may be a duplicate rather than that this
 	// email duplicated something, so it is true from either side.
 	//
-	// And only while there is still something to compare, by the same rule as
-	// the Bookings grid's mark (hasPossibleDuplicate): once the other booking is
+	// And only while there is still something to compare, as the Bookings grid's
+	// mark: once the other booking is
 	// discarded or archived the group id stays on the row, but the sidebar lists
 	// no partner, and a warning asking for a comparison nobody can make is one
 	// the user cannot clear.
-	if (created.some((booking) => hasPossibleDuplicate(allBookings, booking))) {
+	if (created.some((booking) => booking.hasPossibleDuplicate)) {
 		notices.push({
 			type: 'warning',
 			text: 'A booking from this email may be the same as one from another email. Compare them and discard whichever is wrong.',

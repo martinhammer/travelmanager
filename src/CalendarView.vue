@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import ArchiveEyeOutlineIcon from 'vue-material-design-icons/ArchiveEyeOutline.vue'
 import ArchiveOffOutlineIcon from 'vue-material-design-icons/ArchiveOffOutline.vue'
 import ChevronLeftIcon from 'vue-material-design-icons/ChevronLeft.vue'
@@ -17,7 +18,6 @@ import {
 	lanesForHeight,
 	addMonths,
 	bookingItems,
-	calendarBookings,
 	firstDraft,
 	firstDuplicate,
 	isInMonth,
@@ -28,11 +28,11 @@ import {
 	tripItem,
 	weekdayLabels,
 } from './calendar'
-import { hasPossibleDuplicate } from './bookings'
+import { visibleRange } from './calendarRange'
 import { localDate } from './grid'
 import { bookingLabel, tripLabel } from './labels'
 import { calendarMonth, calendarShowAll, detailHref, isOpen, openDetail } from './navigation'
-import { allTripRows, bookings, tripColors } from './store'
+import { allTripRows, calendarRange, reportFailure, tripColors, useViewRefresh } from './store'
 
 /**
  * The month grid — the app's default view, and the overview the others hang off.
@@ -75,6 +75,16 @@ const showAllLabel = computed((): string => showAll.value
 // across midnight and the user pages back to this month.
 const today = computed(() => localDate())
 
+const weeks = computed(() => monthWeeks(month.value, firstDay))
+
+const { bookings, truncated } = calendarRange
+const loadMonth = (): Promise<void> => calendarRange.load(visibleRange(weeks.value, showAll.value))
+
+useViewRefresh(loadMonth)
+watch([month, showAll], () => {
+	reportFailure(loadMonth())
+}, { immediate: true })
+
 const items = computed<CalendarItem[]>(() => {
 	const trips = allTripRows.value
 		.map((row) => tripItem(row, tripLabel(row.trip)))
@@ -82,22 +92,13 @@ const items = computed<CalendarItem[]>(() => {
 	// trip's colour so the bar can tint itself; a booking with no trip, or in an
 	// uncoloured one, gets null and keeps the booking-type palette.
 	const colors = tripColors.value
-	// hasPossibleDuplicate is asked against the *whole* list, not the filtered
-	// one: a booking whose partner is hidden by the archived toggle is still one
-	// you have to settle, and dropping the mark when you hide it would make the
-	// toggle look like it resolved something.
-	const all = bookings.value
-	const placed = calendarBookings(all, showAll.value)
-		.flatMap((booking) => bookingItems(
-			booking,
-			bookingLabel(booking),
-			booking.tripId === null ? null : (colors[booking.tripId] ?? null),
-			hasPossibleDuplicate(all, booking),
-		))
+	const placed = bookings.value.flatMap((booking) => bookingItems(
+		booking,
+		bookingLabel(booking),
+		booking.tripId === null ? null : (colors[booking.tripId] ?? null),
+	))
 	return [...trips.filter((item): item is CalendarItem => item !== null), ...placed]
 })
-
-const weeks = computed(() => monthWeeks(month.value, firstDay))
 
 /**
  * Weeks the user has asked to see in full. Expanding in place beats a popover:
@@ -312,6 +313,10 @@ const isMobile = useIsMobile()
 				</NcButton>
 			</template>
 		</div>
+
+		<NcNoteCard v-if="truncated"
+			type="warning"
+			:text="t('travelmanager', 'Some bookings in this month are not shown')" />
 
 		<div class="tm-cal-weekdays" aria-hidden="true">
 			<div v-for="(name, index) in weekdays" :key="index" class="tm-cal-weekday">

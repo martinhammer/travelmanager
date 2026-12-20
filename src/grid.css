@@ -569,6 +569,29 @@
 	margin: 8px 0;
 }
 
+/* The end of a paged list (ListFooter.vue), in the views and in dialogs. */
+.tm-list-footer {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-wrap: wrap;
+	gap: 12px;
+	min-height: var(--default-clickable-area);
+	margin-block: 8px;
+	position: relative;
+}
+
+/* Reaches up over the last rows, so the next page is asked for before the end
+   comes into view. */
+.tm-list-sentinel {
+	position: absolute;
+	inset-block-end: 0;
+	inset-inline-start: 0;
+	width: 1px;
+	height: 400px;
+	pointer-events: none;
+}
+
 /* --- compact: the list grids as cards -----------------------------------
 
    Below 600px of *grid* width every list stops pretending to be a table: the

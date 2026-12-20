@@ -4,7 +4,12 @@ declare(strict_types=1);
 
 namespace OCA\TravelManager\Controller;
 
+use OCA\TravelManager\Db\Booking;
+use OCA\TravelManager\Db\ProcessedMessageMapper;
 use OCA\TravelManager\Service\BookingService;
+use OCA\TravelManager\Service\Dto\BookingSummary;
+use OCA\TravelManager\Service\Dto\TripSummary;
+use OCA\TravelManager\Service\ListQuery;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\ApiRoute;
@@ -17,6 +22,9 @@ use OCP\IRequest;
 
 /**
  * @psalm-import-type TravelManagerBooking from \OCA\TravelManager\ResponseDefinitions
+ * @psalm-import-type TravelManagerBookingDetail from \OCA\TravelManager\ResponseDefinitions
+ * @psalm-import-type TravelManagerBookingList from \OCA\TravelManager\ResponseDefinitions
+ * @psalm-import-type TravelManagerBookingSummary from \OCA\TravelManager\ResponseDefinitions
  *
  * @psalm-suppress UnusedClass
  */
@@ -25,32 +33,72 @@ class BookingController extends OCSController {
 		string $appName,
 		IRequest $request,
 		private BookingService $bookingService,
+		private ProcessedMessageMapper $messageMapper,
 		private ?string $userId,
 	) {
 		parent::__construct($appName, $request);
 	}
 
 	/**
-	 * List the current user's bookings, each with its type-specific details
+	 * List the current user's bookings, one page at a time
 	 *
-	 * @param string|null $reviewState Only return bookings in this review state (draft, confirmed, discarded, archived)
-	 * @return DataResponse<Http::STATUS_OK, list<TravelManagerBooking>, array{}>
+	 * @param string|null $filter Which bookings: all (default), draft, confirmed, discarded, archived, visible (neither discarded nor archived) or duplicates (those that may be the same as another)
+	 * @param string|null $type Only bookings of this type, or all
+	 * @param string|null $trip Only bookings of this trip id, none for bookings without a trip, or link:<id> for the trip's bookings plus the confirmed ones without a trip
+	 * @param string|null $sort Order by travel (default), added, title, trip, type, provider, reference or reviewState
+	 * @param string|null $direction asc, desc, or for travel also smart: upcoming first, then past. Travel defaults to smart when today is given
+	 * @param string|null $today The user's local date as YYYY-MM-DD, required for the smart order
+	 * @param string|null $from With to: only bookings overlapping this range, first day as YYYY-MM-DD
+	 * @param string|null $to Last day of the range as YYYY-MM-DD
+	 * @param bool $details Include each booking's type-specific details; only with a range
+	 * @param int $offset How many bookings to skip
+	 * @param int|null $limit Page size from 1 to 500; 100 by default, 500 for a range
+	 * @param string|null $reviewState Deprecated alias of filter
+	 * @param string|null $q Reserved for search, ignored
+	 * @return DataResponse<Http::STATUS_OK, TravelManagerBookingList, array{}>
+	 * @throws OCSBadRequestException Unknown or malformed parameter
 	 *
 	 * 200: Bookings returned
+	 * 400: Unknown or malformed parameter
+	 *
+	 * @psalm-suppress PossiblyUnusedParam $q is reserved, see above
 	 */
 	#[NoAdminRequired]
 	#[ApiRoute(verb: 'GET', url: '/api/bookings')]
-	public function index(?string $reviewState = null): DataResponse {
-		$bookings = $this->bookingService->listBookings($this->uid(), $reviewState);
-		$out = array_values(array_map(static fn ($b): array => $b->jsonSerialize(), $bookings));
-		return new DataResponse($out);
+	public function index(
+		?string $filter = null,
+		?string $type = null,
+		?string $trip = null,
+		?string $sort = null,
+		?string $direction = null,
+		?string $today = null,
+		?string $from = null,
+		?string $to = null,
+		bool $details = false,
+		int $offset = 0,
+		?int $limit = null,
+		?string $reviewState = null,
+		?string $q = null,
+	): DataResponse {
+		try {
+			$query = ListQuery::bookings($filter ?? $reviewState, $type, $trip, $sort, $direction, $today, $from, $to, $details, $offset, $limit);
+		} catch (\InvalidArgumentException $e) {
+			throw new OCSBadRequestException($e->getMessage());
+		}
+		$page = $this->bookingService->listBookings($this->uid(), $query);
+		return new DataResponse([
+			'items' => self::rows($page['items']),
+			'total' => $page['total'],
+			'offset' => $query->offset,
+			'limit' => $query->limit,
+		]);
 	}
 
 	/**
-	 * Get a single booking with its type-specific details
+	 * Get a booking in full, with the email it came from, its trip and the bookings it may duplicate
 	 *
 	 * @param int $id Id of the booking
-	 * @return DataResponse<Http::STATUS_OK, TravelManagerBooking, array{}>
+	 * @return DataResponse<Http::STATUS_OK, TravelManagerBookingDetail, array{}>
 	 * @throws OCSNotFoundException Booking not found
 	 *
 	 * 200: Booking returned
@@ -60,10 +108,18 @@ class BookingController extends OCSController {
 	#[ApiRoute(verb: 'GET', url: '/api/bookings/{id}')]
 	public function show(int $id): DataResponse {
 		try {
-			return new DataResponse($this->serialize($id));
+			$booking = $this->bookingService->getBooking($this->uid(), $id);
 		} catch (DoesNotExistException) {
 			throw new OCSNotFoundException();
 		}
+		$sourceId = $booking->getSourceMessageId();
+		$source = $sourceId === null ? null : $this->messageMapper->findSummaryByMessageId($this->uid(), $sourceId);
+		return new DataResponse([
+			'booking' => $booking->jsonSerialize(),
+			'sourceMessage' => $source?->jsonSerialize(),
+			'duplicates' => self::rows($this->bookingService->possibleDuplicates($this->uid(), [$booking])),
+			'trip' => $this->tripOf($booking)?->jsonSerialize(),
+		]);
 	}
 
 	/**
@@ -206,6 +262,27 @@ class BookingController extends OCSController {
 		} catch (\InvalidArgumentException $e) {
 			throw new OCSBadRequestException($e->getMessage());
 		}
+	}
+
+	/** The booking's trip, or null when it has none or the trip has just been deleted. */
+	private function tripOf(Booking $booking): ?TripSummary {
+		$tripId = $booking->getTripId();
+		if ($tripId === null) {
+			return null;
+		}
+		try {
+			return $this->bookingService->getTrip($this->uid(), $tripId);
+		} catch (DoesNotExistException) {
+			return null;
+		}
+	}
+
+	/**
+	 * @param list<BookingSummary> $bookings
+	 * @return list<TravelManagerBookingSummary>
+	 */
+	private static function rows(array $bookings): array {
+		return array_map(static fn (BookingSummary $b): array => $b->jsonSerialize(), $bookings);
 	}
 
 	/**

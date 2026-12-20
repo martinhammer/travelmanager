@@ -6,7 +6,7 @@ import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
-import type { Booking } from './api'
+import type { BookingBase } from './api'
 import { assignBookingToTrip, createTrip, setBookingReviewState } from './api'
 import { bookingSpan } from './bookings'
 import { bookingLabel, reviewLabels, tripLabel, tripSummary } from './labels'
@@ -18,7 +18,7 @@ import { canCreateTrip, searchTrips, suggestedTrips } from './trips'
  * becomes one you have decided to keep, so the natural point to group it), and
  * the Trip button on an already-confirmed booking.
  */
-const props = defineProps<{ open: boolean, booking: Booking | null }>()
+const props = defineProps<{ open: boolean, booking: BookingBase | null }>()
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 
 // One selection across both sections: a trip id, 'none', or 'new' (create

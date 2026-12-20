@@ -40,10 +40,11 @@ which is why *what is open* is a value rather than a component's internal state:
   (which falls back to Bookings). Without them, clicking Trips switched the view
   and the stray hash switched it straight back — the view nav silently stopped
   working.
-- `sourceMessageId` is on the booking payload; **`GET /api/messages?messageId=`**
-  looks up a source email older than the list's 200-row page (a query param, not
-  a path segment — an RFC Message-ID contains `@` and angle brackets, and our OCS
-  helper does not escape path segments).
+- **The panel's data comes with its links**: `GET /api/{bookings,messages,trips}/{id}`
+  returns the record and everything it connects to, so the trail never depends
+  on which rows a list has loaded. `GET /api/messages?messageId=` still finds one
+  email by Message-ID (a query param, not a path segment: it contains `@` and
+  angle brackets, and our OCS helper does not escape path segments).
 - `BookingDetails.vue` renders a booking's type-specific body. It was shared with
   the expanded grid row until that row was removed; keep it a separate component
   anyway — the calendar will want the same body.
@@ -82,11 +83,9 @@ work; the total is muted text beside it. Reasons, in the order they bind:
   accessible name): "3 of 14 bookings await review". Two numbers either side of a
   slash read as "3 14" aloud — the slash is punctuation nobody announces — so the
   numbers themselves are `aria-hidden` and the sentence is what is read.
-- `X` is drafts for Bookings (`draftCount`) and failed/dropped for Messages
-  (`needsAttention`). **Messages' total is the list page, not the ledger**:
-  `ProcessedMessageMapper::findAllForUser` caps at 200, so `Y` silently becomes
-  "of the most recent 200" once the ledger is longer. Bookings and Trips are
-  uncapped and exact.
+- `X` is drafts for Bookings and undiscarded failed/dropped for Messages. All
+  numbers come from `GET /api/summary` and count every row, not the loaded ones;
+  Trips' is the length of its list, which is always whole.
 
 ## Heading beside the navigation toggle
 
