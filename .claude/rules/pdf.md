@@ -13,13 +13,14 @@ paths:
   target, and a FlixBus boarding pass's manage-my-booking link carries an
   `auth_token` — which would then sit in `body_text` and go to the model. Text
   only, through `PrinsPdfReader`.
-- **prinsfrank/pdfparser (still as of 4.4.0) cannot decrypt RC4.** It opens an owner-only
-  file without asking (right) and then fails to inflate its streams, even with
-  the correct password (poppler reads the same files). `PrinsPdfReader` reports
-  any failure on a file carrying `/Encrypt` as `encrypted`;
-  `PrinsPdfReaderTest::testAnOwnerOnlyRc4FileIsReportedAsEncryptedForNow` pins
-  it and will fail once the library is fixed. Ghostscript writes only RC4, so
-  AES was not tested.
+- **Owner-only PDFs are read without a password**: prinsfrank/pdfparser tries
+  the empty user password itself, and decrypts RC4 since 4.10 (before that it
+  failed to inflate RC4 streams). `PrinsPdfReaderTest::testAnOwnerOnlyFileIsReadWithoutAPassword`
+  pins it. `PrinsPdfReader` still reports any failure on a file carrying
+  `/Encrypt` as `encrypted`. Ghostscript writes only RC4, so AES was not tested.
+- **The encrypted fixtures are Ghostscript rewrites of `columns.pdf`**, which
+  merge each row into one text run: their column gaps read as spaces, not
+  tabs, with or without encryption.
 - **`ext-gd` is declared in `composer.json`'s `config.platform`**, not
   installed. prinsfrank requires GD for image rasterising, which this app never
   calls, and Nextcloud requires GD anyway; the declaration lets Composer resolve

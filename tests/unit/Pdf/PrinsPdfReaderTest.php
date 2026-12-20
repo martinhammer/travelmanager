@@ -62,19 +62,18 @@ final class PrinsPdfReaderTest extends TestCase {
 
 	/**
 	 * An owner-only file (printing and copying restricted) opens in every viewer
-	 * without a password, and should be read. As of prinsfrank/pdfparser 4.3.0 it
-	 * is not: RC4 streams fail to decrypt even with the right password. Until
-	 * that is fixed it must at least be reported as encrypted rather than as a
-	 * broken file. If this test starts failing because the text comes back,
-	 * the library has been fixed — assert the text instead.
+	 * without a password, and is read the same way: the library decrypts it with
+	 * the empty user password (RC4 since prinsfrank/pdfparser 4.10).
+	 *
+	 * The file is columns.pdf rewritten by Ghostscript, which merges each row
+	 * into one text run, so the column gap reads as a space, not a tab. The same
+	 * happens without encryption; it is not the decryption losing anything.
 	 */
-	public function testAnOwnerOnlyRc4FileIsReportedAsEncryptedForNow(): void {
-		try {
-			self::read('encrypted-owner-only.pdf');
-			$this->fail('The library can read owner-only RC4 files now: assert the text instead');
-		} catch (PdfException $e) {
-			$this->assertTrue($e->encrypted);
-		}
+	public function testAnOwnerOnlyFileIsReadWithoutAPassword(): void {
+		$this->assertSame(
+			"Small soft bag or Hold Luggage\nCharleroi Airport (CRL) Ghent",
+			self::read('encrypted-owner-only.pdf')->text,
+		);
 	}
 
 	public function testBytesThatAreNotAPdfAreRefused(): void {
