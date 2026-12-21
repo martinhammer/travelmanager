@@ -44,8 +44,8 @@ const onSave = async () => {
 			:class="$style.field"
 			type="number"
 			min="1"
-			:label="t('travelmanager', 'Messages read from each mailbox per run')"
-			:helper-text="t('travelmanager', 'How many of the newest messages each mailbox read looks at. Reading only stores them; the two limits below decide when they reach the model.')" />
+			:label="t('travelmanager', 'New messages read from each mailbox per run')"
+			:helper-text="t('travelmanager', 'Already-processed mail is skipped without downloading it. Reading only stores messages; the two limits below decide when they reach the model.')" />
 		<NcTextField v-model="form.maxInFlight"
 			:class="$style.field"
 			type="number"

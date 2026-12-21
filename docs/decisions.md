@@ -595,6 +595,10 @@ code follows the overrides.
   - **JSON, not SQLite.** SQLite would need `pdo_sqlite` on a MySQL or Postgres
     server, and would mean opening a user-uploaded database file. `BackupFormat::VERSION`
     guards the shape: a newer file is refused with a request to update the app.
+    Version 2 (2026-12-20) added the message failure kind `read` (see "The mailbox
+    is read with a UID cursor"), which an older build would refuse as an unknown
+    value. Version 1 files still import; a version 2 file does not import into an
+    older install.
   - **What is in it:** trips, bookings and the whole message ledger, whose RFC
     Message-IDs are what make the same mailbox read as already processed afterwards.
     **What is not:** settings (the IMAP password above all), the debug log, `tasks`
@@ -880,14 +884,23 @@ code follows the overrides.
     (`tests/integration/Db`), on SQLite, MySQL and PostgreSQL in CI. The rules
     they replaced were pure functions with unit tests; mocks would test nothing.
 - **The mailbox is read with a UID cursor, at the user's interval** (2026-12-20,
-  spec `docs/mailbox-cursor-spec.md`, roadmap #1, closes code review item 7; to
-  be implemented). Consequences:
+  spec `docs/mailbox-cursor-spec.md`, roadmap #1, closes code review item 7).
+  Consequences:
   - **A per-user cursor** (`cursor_*` in user config, never in a backup): the
     highest UID such that every UID at or below it is settled. It only moves
     over a contiguous settled prefix, so nothing above it is skipped. A UID that
     fails three runs in a row becomes a `failed`/`read` ledger row (no body, can
     be discarded) and the cursor passes it, so one bad email never stops the
     mailbox (review item 3).
+  - **A message counts as gone only when the server confirms it.** Horde's
+    `fetch()` swallows every error and returns nothing, so a refused command or a
+    dropped connection looks like deleted mail, and the cursor would pass it for
+    good. Every missing message is checked with a request that cannot be answered
+    with nothing (`HordeMailboxSession`, see `.claude/rules/imap.md`). If the
+    mailbox answers, the failure is that message's; if not, the run fails and the
+    cursor stays.
+  - **The position is written only if the cursor has not moved meanwhile**, so a
+    wipe or a replace import during a read is not undone by it.
   - **Envelope before body.** Known mail is recognised by Message-ID from the
     envelope and never downloaded; an up-to-date mailbox costs one `STATUS`.
     This is what makes a full read from UID 0 cheap, and so the same path serves
@@ -908,8 +921,8 @@ code follows the overrides.
     dispatches a user only when `ReadSchedule::isDue`: at their interval (5–1440
     minutes, one minute of slack for cron jitter), or every tick while catching
     up on a known backlog. `last_read_at` is written when a read starts, so a
-    failing server is not dialled every tick.
+    failing server is not dialled every tick; a failed run also clears the known
+    backlog for the same reason, until a read works again.
   - **Wiping the ledger resets the cursor** ("Wipe my data", replace import), or
     that mail would never be read again.
   - IMAP stays strictly read-only, and still uses no SEARCH or SORT.
-  - Add a one-line invariant to `CLAUDE.md` when this ships.

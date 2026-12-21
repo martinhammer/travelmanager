@@ -442,7 +442,7 @@ const isMobile = useIsMobile()
 									: t('travelmanager', 'Discard') }}
 							</NcButton>
 							<span v-if="!item.canRetry" class="tm-meta">
-								{{ item.failureKind === 'no_text'
+								{{ item.failureKind === 'no_text' || item.failureKind === 'read'
 									? t('travelmanager', 'There was no email text to send, so this cannot be re-run.')
 									: t('travelmanager', 'The email text is no longer retained, so this cannot be re-run.') }}
 							</span>

@@ -8,6 +8,7 @@ use OCA\TravelManager\AppInfo\Application;
 use OCA\TravelManager\Db\ColumnText;
 use OCA\TravelManager\Imap\ImapEndpoint;
 use OCA\TravelManager\Imap\ImapEndpointResolver;
+use OCA\TravelManager\Service\Dto\CursorState;
 use OCP\Config\IUserConfig;
 use OCP\IAppConfig;
 use OCP\IUserManager;
@@ -40,7 +41,7 @@ class ConfigService {
 	// entrypoint mistook it for an uninstalled server. See
 	// Version2500Date20260918000000 for the repair.
 	public const APP_PIPELINE_ENABLED = 'pipeline_enabled';
-	// How many recent messages one mailbox read looks at. The stored key keeps its
+	// How many new messages one mailbox read stores. The stored key keeps its
 	// old name — renaming it would take a migration for no behavioural gain — but
 	// it is no longer a rate limit of any kind: reading and sending to the model
 	// are separate steps now, and the two settings below govern the second.
@@ -81,7 +82,21 @@ class ConfigService {
 	// set at the start of a run means the last one died inside that PDF.
 	public const USER_PDF_READING = 'pdf_reading';
 
+	// How far the mailbox has been read (MailboxCursor). Here rather than in a
+	// table: one small record per user, about one server's UIDs, and it must not
+	// travel in a backup — an account without it is simply read from the start.
+	private const USER_CURSOR_MAILBOX = 'cursor_mailbox';
+	private const USER_CURSOR_UID_VALIDITY = 'cursor_uid_validity';
+	private const USER_CURSOR_UID = 'cursor_uid';
+	// "<uid>:<runs>" while one message keeps failing, else empty.
+	private const USER_CURSOR_STUCK = 'cursor_stuck';
+	private const USER_CURSOR_BACKLOG = 'cursor_backlog';
+	private const USER_LAST_READ_AT = 'last_read_at';
+
 	public const DEFAULT_INTERVAL_MINUTES = 15;
+	/** The dispatcher's own tick; nothing is read more often. */
+	public const MIN_INTERVAL_MINUTES = 5;
+	public const MAX_INTERVAL_MINUTES = 1440;
 
 	public function __construct(
 		private IAppConfig $appConfig,
@@ -104,7 +119,7 @@ class ConfigService {
 		$this->appConfig->setValueBool(Application::APP_ID, self::APP_PIPELINE_ENABLED, $enabled);
 	}
 
-	/** How many of the newest messages one mailbox read looks at, per user. */
+	/** How many new messages one mailbox read stores, per user. */
 	public function getFetchPerRun(): int {
 		return $this->appConfig->getValueInt(Application::APP_ID, self::APP_FETCH_PER_RUN, self::DEFAULT_FETCH_PER_RUN);
 	}
@@ -172,6 +187,7 @@ class ConfigService {
 	}
 
 	public function getUserSettings(string $userId): UserSettings {
+		$lastReadAt = $this->getLastReadAt($userId);
 		return new UserSettings(
 			$this->isUserEnabled($userId),
 			$this->userConfig->getValueString($userId, Application::APP_ID, self::USER_IMAP_HOST, ''),
@@ -179,8 +195,10 @@ class ConfigService {
 			$this->userConfig->getValueString($userId, Application::APP_ID, self::USER_IMAP_SECURITY, 'ssl'),
 			$this->userConfig->getValueString($userId, Application::APP_ID, self::USER_IMAP_USER, ''),
 			$this->userConfig->getValueString($userId, Application::APP_ID, self::USER_MAILBOX, 'INBOX'),
-			(int)$this->userConfig->getValueString($userId, Application::APP_ID, self::USER_INTERVAL, (string)self::DEFAULT_INTERVAL_MINUTES),
+			$this->getIntervalMinutes($userId),
 			$this->hasImapPassword($userId),
+			$lastReadAt === null ? null : gmdate(\DateTimeInterface::ATOM, $lastReadAt),
+			$this->getCursorBacklog($userId),
 		);
 	}
 
@@ -243,7 +261,106 @@ class ConfigService {
 			$this->userConfig->setValueString($userId, Application::APP_ID, self::USER_MAILBOX, (string)$values['mailbox']);
 		}
 		if (isset($values['intervalMinutes'])) {
-			$this->userConfig->setValueString($userId, Application::APP_ID, self::USER_INTERVAL, (string)max(5, (int)$values['intervalMinutes']));
+			$this->userConfig->setValueString($userId, Application::APP_ID, self::USER_INTERVAL, (string)self::clampInterval((int)$values['intervalMinutes']));
+		}
+	}
+
+	/* --------------------------------------------------------------- cursor */
+
+	/** How often the user wants the mailbox checked for new mail. */
+	public function getIntervalMinutes(string $userId): int {
+		// Clamped on the way out too: older versions saved any value above 5.
+		return self::clampInterval((int)$this->userConfig->getValueString(
+			$userId, Application::APP_ID, self::USER_INTERVAL, (string)self::DEFAULT_INTERVAL_MINUTES,
+		));
+	}
+
+	private static function clampInterval(int $minutes): int {
+		return min(self::MAX_INTERVAL_MINUTES, max(self::MIN_INTERVAL_MINUTES, $minutes));
+	}
+
+	/** When the last mailbox read started, whether or not it worked; null when never. */
+	public function getLastReadAt(string $userId): ?int {
+		$value = $this->userConfig->getValueString($userId, Application::APP_ID, self::USER_LAST_READ_AT, '');
+		return $value === '' ? null : (int)$value;
+	}
+
+	public function setLastReadAt(string $userId, int $time): void {
+		$this->userConfig->setValueString($userId, Application::APP_ID, self::USER_LAST_READ_AT, (string)$time);
+	}
+
+	/** Messages known to be in the mailbox that no read has looked at yet. */
+	public function getCursorBacklog(string $userId): int {
+		return (int)$this->userConfig->getValueString($userId, Application::APP_ID, self::USER_CURSOR_BACKLOG, '0');
+	}
+
+	public function setCursorBacklog(string $userId, int $messages): void {
+		$this->userConfig->setValueString($userId, Application::APP_ID, self::USER_CURSOR_BACKLOG, (string)$messages);
+	}
+
+	/** Null when this mailbox was never read, or the cursor was reset. */
+	public function getCursor(string $userId): ?CursorState {
+		$fingerprint = $this->userConfig->getValueString($userId, Application::APP_ID, self::USER_CURSOR_MAILBOX, '');
+		if ($fingerprint === '') {
+			return null;
+		}
+		$stuck = explode(':', $this->userConfig->getValueString($userId, Application::APP_ID, self::USER_CURSOR_STUCK, ''));
+		return new CursorState(
+			$fingerprint,
+			(int)$this->userConfig->getValueString($userId, Application::APP_ID, self::USER_CURSOR_UID_VALIDITY, '0'),
+			(int)$this->userConfig->getValueString($userId, Application::APP_ID, self::USER_CURSOR_UID, '0'),
+			(int)$stuck[0],
+			(int)($stuck[1] ?? 0),
+		);
+	}
+
+	/** Begin a new cursor, replacing any other. */
+	public function startCursor(string $userId, CursorState $state): void {
+		// The UID first: these are separate writes, and stopping between them must
+		// not leave the new mailbox with the old one's position.
+		$this->writeCursorPosition($userId, $state);
+		$this->userConfig->setValueString($userId, Application::APP_ID, self::USER_CURSOR_UID_VALIDITY, (string)$state->uidValidity);
+		$this->userConfig->setValueString($userId, Application::APP_ID, self::USER_CURSOR_MAILBOX, $state->fingerprint);
+	}
+
+	/**
+	 * Move the cursor, **only if it is still where this read found it**.
+	 *
+	 * "Wipe my data" or a restore during the read removes the very rows the new
+	 * position stands for, and resets the cursor; writing it back would hide that
+	 * mail for good. Not moving is always safe: the mail is looked at again.
+	 */
+	public function moveCursor(string $userId, CursorState $from, CursorState $to): bool {
+		$this->userConfig->clearCache($userId);
+		if ($this->getCursor($userId) != $from) {
+			return false;
+		}
+		$this->writeCursorPosition($userId, $to);
+		return true;
+	}
+
+	private function writeCursorPosition(string $userId, CursorState $state): void {
+		$this->userConfig->setValueString($userId, Application::APP_ID, self::USER_CURSOR_UID, (string)$state->uid);
+		$this->userConfig->setValueString(
+			$userId, Application::APP_ID, self::USER_CURSOR_STUCK,
+			$state->stuckUid === 0 ? '' : (string)$state->stuckUid . ':' . (string)$state->stuckRuns,
+		);
+	}
+
+	/**
+	 * Read the mailbox from the start next time. For whatever removes ledger
+	 * rows: the cursor says everything below it is in the ledger, so without
+	 * this the removed mail would never be read again.
+	 */
+	public function resetCursor(string $userId): void {
+		foreach ([
+			self::USER_CURSOR_MAILBOX,
+			self::USER_CURSOR_UID_VALIDITY,
+			self::USER_CURSOR_UID,
+			self::USER_CURSOR_STUCK,
+			self::USER_CURSOR_BACKLOG,
+		] as $key) {
+			$this->userConfig->deleteUserConfig($userId, Application::APP_ID, $key);
 		}
 	}
 

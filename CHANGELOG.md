@@ -12,11 +12,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - First release
 - The Messages and Bookings lists show everything, loading more rows as you
   scroll. Messages used to stop at the newest 200.
+- Every message in the mailbox is now read, including older mail. Until now each
+  read looked only at the newest 20, so older mail, and any larger burst, was
+  missed. The first run after the update goes through the whole mailbox and picks up
+  what was missed; mail already processed is skipped.
+- The settings show when the mailbox was last checked and how much is left to read.
+- An email that cannot be read after three tries is listed in Messages as failed and
+  skipped, instead of being tried for ever.
 - API: `GET /api/summary`, `GET /api/bookings/{id}`, `GET /api/messages/{id}` and
   `GET /api/trips/{id}`.
 
 ### Changed
 
+- The check interval setting now works (5 minutes to one day). Before, every mailbox
+  was read every 15 minutes whatever it said.
+- Mail already processed is no longer downloaded again on every read.
+- The admin setting for messages read per run now counts new messages only.
+- Backup files are now format version 2. Older backups can still be imported; an
+  older version of the app refuses the new ones.
 - **Breaking for API users:** `GET /api/bookings` and `GET /api/messages` return a
   page, `{items, total, offset, limit}`, instead of a bare array: 100 rows unless
   `limit` (at most 500) says otherwise. Rows no longer carry `details` and

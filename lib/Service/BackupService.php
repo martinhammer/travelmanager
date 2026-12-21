@@ -51,6 +51,7 @@ class BackupService {
 		private IAppManager $appManager,
 		private ITimeFactory $timeFactory,
 		private IDBConnection $db,
+		private ConfigService $configService,
 	) {
 	}
 
@@ -150,6 +151,10 @@ class BackupService {
 		} catch (\Throwable $e) {
 			$this->db->rollBack();
 			throw $e;
+		}
+		if ($replace) {
+			// Mail that is not in the backup has to be read again.
+			$this->configService->resetCursor($userId);
 		}
 
 		$report = $this->report($backup, $existing, $plan);

@@ -27,29 +27,41 @@ paths:
   **Horde verifies no certificate unless told to** — always pass the `context`
   built by `sslContext`, never construct `Horde_Imap_Client_Socket` without it
   (see the connection decision in `docs/decisions.md`).
-- **Fetch the last N by sequence number, not SEARCH/SORT.** `fetchRecent` reads
-  the mailbox `MESSAGES` count and fetches the trailing sequence range
-  `max-N+1:max` (new mail arrives last). The earlier approach (`search()` with an empty `Search_Query` + a `SORT
-  (REVERSE ARRIVAL)` option) is fragile: some servers (e.g. Purelymail) reject the
-  resulting `UID SORT … ` with no search key as **`UID failed. Illegal
-  arguments.`**, and SORT isn't universally supported. Sequence fetch needs only
-  base IMAP. Surface real Horde errors via the exception's public `$details`
-  (raw server response) — `getMessage()` alone is the generic "IMAP error
-  reported by server." (see `HordeImapClient::describe()`).
-- **Messages reach the model oldest first, and that is a contract.** *Which*
-  messages (the newest N) and *what order* they are handed over in are separate
-  decisions: `fetchRecent` sorts the window ascending **by UID**, and
-  `IngestionService` must not re-order it. Deduplication treats the first email
-  about a booking as the one that creates it and every later one as being *about*
-  that booking, so scheduling newest-first made "first" mean "whichever
-  extraction task happened to finish first" — which is arbitrary, and put the
-  duplicate flag on whichever of two emails won the race rather than on the later
-  one. Sort **by UID, not by the order the server sent the untagged FETCH
-  responses in**: UIDs increase strictly with arrival within a UIDVALIDITY
-  (RFC 3501), so that is arrival order by definition rather than by convention.
-  Deliberately **not** by the `Date` header — on forwarded mail it is the
-  forwarding time, so it carries no more truth than arrival order and is
-  client-controlled besides. **This orders scheduling only**: extraction is
+- **Read by UID cursor, not by "the last N", and without SEARCH/SORT.** Each run
+  takes the UIDs above the user's cursor (`Service/MailboxCursor`, pure) with
+  plain `UID FETCH` ranges, envelopes first; a body is downloaded only for a
+  Message-ID the ledger does not have. SEARCH/SORT is fragile: some servers (e.g.
+  Purelymail) reject a `UID SORT` with no search key as **`UID failed. Illegal
+  arguments.`**, and SORT isn't universally supported. Surface real Horde errors
+  via the exception's public `$details` (raw server response) — `getMessage()`
+  alone is the generic "IMAP error reported by server." (see
+  `HordeImapClient::describe()`).
+- **The cursor may only pass a settled UID**: in the ledger, or gone from the
+  mailbox. Nothing looks below it again, so whatever deletes ledger rows must call
+  `ConfigService::resetCursor`, and a run writes its position only if the cursor is
+  still where it found it (`moveCursor`), or a wipe during a read would be undone.
+- **An empty answer from Horde's `fetch()` proves nothing.** It swallows every
+  error, a refused command and a dropped connection alike
+  (`Horde_Imap_Client_Socket::_fetch`: "For any other error, ignore the
+  Exception"), so failed looks exactly like deleted. `HordeMailboxSession`
+  believes a message is gone only after `UID FETCH *` was answered, which names
+  the last message of any mailbox that has one, so no answer there is a failure.
+- **Horde cannot write `n:*`**: `Horde_Imap_Client_Ids` reads the `*` as 0 and
+  sends `0:n`. Ask for `*` alone (`Ids::LARGEST`) and use the UID it returns as the
+  end of the range. And in IMAP itself `n:*` always includes the last message,
+  even below `n`, so ingestion filters `uid > cursor` whatever the session says.
+- **Messages reach the model oldest first, and that is a contract.**
+  `IngestionService` stores new mail in ascending **UID** order, run after run, so
+  row ids follow arrival and `QueuePlanner` releases them in that order.
+  Deduplication treats the first email about a booking as the one that creates it
+  and every later one as being *about* that booking, so any other order makes
+  "first" arbitrary. UIDs increase strictly with arrival within a UIDVALIDITY
+  (RFC 3501), so that is arrival order by definition; never use the order the
+  server sent its FETCH responses in. Deliberately **not** the `Date` header
+  either — on forwarded mail it is the forwarding time, so it carries no more
+  truth than arrival order and is client-controlled besides. One exception, once:
+  mail the old "last 20" window missed is read after newer mail already processed,
+  on the first run with a cursor. **This orders scheduling only**: extraction is
   asynchronous, so with more than one AI worker the results can still arrive out
   of order. A hard guarantee would mean serialising per user or holding results
   until earlier ones are applied, both of which fight the async design; not done.

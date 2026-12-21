@@ -470,6 +470,15 @@ export interface UserSettings {
 	intervalMinutes: number
 	hasPassword: boolean
 	isConfigured: boolean
+	/** When the mailbox was last read, ISO 8601; null when never. */
+	lastReadAt: string | null
+	/** Messages in the mailbox still to be looked at. */
+	backlog: number
+}
+
+export const fetchSettings = async (): Promise<UserSettings> => {
+	const res = await axios.get(base('settings'))
+	return unwrap(res.data)
 }
 
 export const saveSettings = async (settings: Partial<UserSettings> & { imapPassword?: string }): Promise<UserSettings> => {

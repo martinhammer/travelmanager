@@ -235,7 +235,7 @@ final class BackupFormatTest extends TestCase {
 
 	public function testRefusesAFileFromANewerFormat(): void {
 		$backup = $this->backup();
-		$backup['formatVersion'] = 2;
+		$backup['formatVersion'] = BackupFormat::VERSION + 1;
 
 		$this->expectException(InvalidBackupException::class);
 		$this->expectExceptionMessage('newer version');

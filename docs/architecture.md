@@ -9,15 +9,21 @@ Verified NC 33 API facts
 ## Data flow
 
 ```
-DispatcherJob (TimedJob, ~15min, no parallel runs)
+DispatcherJob (TimedJob, 5min, no parallel runs)
   ├─ ExtractionQueue.reconcile()  # settle tasks whose events never arrived
   ├─ ExtractionQueue.pump()       # the queue's only clock — see below
-  └─ enumerates enrolled users ─→ enqueues UserIngestionJob (QueuedJob) per user
+  └─ enrolled users who are due (ReadSchedule: their interval, or every tick while
+     catching up) ─→ enqueues UserIngestionJob (QueuedJob) per user
        └─ IngestionService.ingestForUser(uid)
-            ├─ IImapClient.fetchRecent()        # READ-ONLY IMAP
-            ├─ dedup via ProcessedMessageMapper # by RFC Message-ID
-            ├─ AttachmentService.read()         # new mail only: PDF text, see decisions
-            └─ store as messages.status = queued, then ExtractionQueue.pump()
+            ├─ IImapClient.open() → IMailboxSession   # READ-ONLY IMAP, one login per run
+            ├─ MailboxCursor.plan()             # start over / read on / up to date (stop)
+            ├─ stop here while 100+ of the user's messages are queued
+            ├─ uidsAbove(cursor), then envelopes 200 at a time, 1000 per run
+            ├─ dedup via ProcessedMessageMapper # by RFC Message-ID, before any body
+            ├─ message() + AttachmentService.read()   # new mail only: text, PDF text
+            ├─ store as messages.status = queued, up to the per-run limit
+            ├─ MailboxCursor.advance()          # over settled UIDs only; 3 failures → failed/read
+            └─ ExtractionQueue.pump()
 ExtractionQueue.pump()   # instance-wide: in-flight cap + hourly budget (QueuePlanner)
   └─ claim queued → processing, oldest first, users taking turns
        └─ ILlmService.scheduleText2Text(prompt, uid, customId=messageId)
@@ -66,10 +72,15 @@ Key classes (all under `OCA\TravelManager`, `lib/`):
   messages go to the model now: the in-flight cap, the hourly budget, and users
   taking turns. `Service/ExtractionQueue` does the I/O around it (claiming,
   scheduling, reconciling lost tasks). See `docs/decisions.md`.
+- `Service/MailboxCursor` — **pure, dependency-free** rules for where a mailbox
+  read starts and how far the cursor moves after it; `Service/ReadSchedule` is the
+  equally pure rule for when a user's mailbox is due. The cursor itself lives in
+  user config (`cursor_*`, through `ConfigService`), not in a table.
 - `Service/IngestionService`, `Service/ExtractionResultHandler`, `Service/BookingService`, `Service/ConfigService`.
 - `Llm/ILlmService` → `TaskProcessingLlmService` (single platform strategy);
   `Llm/ProviderInfo` is its read-only description of the model in use.
-- `Imap/IImapClient` → `HordeImapClient` (read-only, `Horde_Imap_Client`);
+- `Imap/IImapClient` → `HordeImapClient` (read-only, `Horde_Imap_Client`), whose
+  `open()` returns an `Imap/IMailboxSession` → `HordeMailboxSession` for one read;
   `Imap/Html` is the pure HTML→text helper for HTML-only bodies;
   `Imap/MimeText` decides which MIME parts make up the text (see `.claude/rules/imap.md`) and lists
   the PDF attachments; `Imap/ImapEndpoint` is the pure rule for what a mailbox
@@ -104,7 +115,7 @@ Key classes (all under `OCA\TravelManager`, `lib/`):
   `processing` = sent, awaiting the model; `related` =
   every booking in it already exists, see `docs/decisions.md`; see the extraction contract
   in `.claude/rules/extraction.md` — `dropped` is the retry-worthy one), `failure_kind` =
-  schedule/provider/validation, `issue_reasons` = comma-separated
+  schedule/provider/validation/no_text/read, `issue_reasons` = comma-separated
   `ExtractionIssue::REASON_*` slugs from the last attempt (the branchable form of
   what `error` says in prose; cleared on retry), `related_booking_ids` =
   comma-separated ids of the bookings a `related` email matched but did not touch
@@ -181,7 +192,8 @@ debug panel for iterating without waiting for cron:
 - **Wipe my data** — `DELETE /api/dev/data` → `MaintenanceService::wipeUserData`
   deletes the user's bookings, `messages` (dedup ledger) and `tasks` in one
   transaction so the *same* mailbox emails are reprocessed from scratch. Trips
-  (manual groupings) and the activity log are **kept**. Confirmed via `NcDialog`.
+  (manual groupings) and the activity log are **kept**. Resets the mailbox cursor,
+  or the wiped mail would never be read again. Confirmed via `NcDialog`.
 
 ## Verified NC 33 API facts
 - `OCP\TaskProcessing\IManager::scheduleTask(Task)`; `Task(taskTypeId, input,

@@ -116,6 +116,23 @@ final class ProcessedMessageMapperTest extends MapperTestCase {
 		}
 	}
 
+	public function testFindsWhichMessageIdsAreKnown(): void {
+		$this->message(['messageId' => '<a@example.com>']);
+		$this->message(['messageId' => '12345']);
+		$this->message(['messageId' => '<theirs@example.com>'], self::OTHER);
+		// More than one slice of the IN list, with a known one in each.
+		$asked = ['<a@example.com>', '<A@example.com>', '<theirs@example.com>'];
+		for ($i = 0; $i < 600; $i++) {
+			$asked[] = '<new-' . (string)$i . '@example.com>';
+		}
+		$asked[] = '12345';
+
+		$known = $this->messages->findKnownMessageIds(self::USER, $asked);
+		sort($known);
+		self::assertSame(['12345', '<a@example.com>'], $known);
+		self::assertSame([], $this->messages->findKnownMessageIds(self::USER, []));
+	}
+
 	public function testNothingOfAnotherUserIsReachable(): void {
 		$this->message(['messageId' => '<theirs@example.com>', 'status' => 'failed'], self::OTHER);
 

@@ -978,7 +978,9 @@
                     "mailbox",
                     "intervalMinutes",
                     "hasPassword",
-                    "isConfigured"
+                    "isConfigured",
+                    "lastReadAt",
+                    "backlog"
                 ],
                 "properties": {
                     "enabled": {
@@ -1009,6 +1011,14 @@
                     },
                     "isConfigured": {
                         "type": "boolean"
+                    },
+                    "lastReadAt": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "backlog": {
+                        "type": "integer",
+                        "format": "int64"
                     }
                 }
             }
@@ -4345,7 +4355,7 @@
                                         "format": "int64",
                                         "nullable": true,
                                         "default": null,
-                                        "description": "Check interval in minutes"
+                                        "description": "Check interval in minutes, kept between 5 and 1440"
                                     },
                                     "imapPassword": {
                                         "type": "string",

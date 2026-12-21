@@ -36,24 +36,6 @@ use Psr\Log\LoggerInterface;
  * @psalm-suppress PossiblyInvalidCast
  */
 class HordeImapClient implements IImapClient {
-	/**
-	 * Memory guard on the body text, in bytes (of UTF-8). Not the budget the
-	 * model sees: that depends on the attachments too, and is applied by
-	 * MessageText::assemble once they are known.
-	 */
-	private const MAX_BODY_LENGTH = 100000;
-
-	/**
-	 * Most bytes downloaded of one text part, before decoding. Far above the
-	 * text cap on purpose: that is applied to *text*, and a booking email's
-	 * HTML can be ten times the size of what is left once its markup is
-	 * stripped, so cutting the download at the text cap would lose the
-	 * itinerary of exactly the heaviest emails. This only stops a multi-
-	 * megabyte part being held whole in memory. A multiple of 4, so a cut
-	 * through base64 still decodes.
-	 */
-	private const MAX_PART_FETCH = 2 * 1024 * 1024;
-
 	public function __construct(
 		private LoggerInterface $logger,
 		private ConfigService $configService,
@@ -75,55 +57,20 @@ class HordeImapClient implements IImapClient {
 		}
 	}
 
-	public function fetchRecent(ImapConnection $connection, int $limit): array {
-		if ($limit < 1) {
-			return [];
-		}
+	public function open(ImapConnection $connection): IMailboxSession {
 		$client = $this->createSocket($connection);
-		$mailbox = $connection->mailbox;
 		try {
-			$client->openMailbox($mailbox, Horde_Imap_Client::OPEN_READONLY);
-
-			$status = $client->status(
-				$mailbox,
-				Horde_Imap_Client::STATUS_UIDVALIDITY | Horde_Imap_Client::STATUS_MESSAGES,
-			);
-			$uidValidity = (int)($status['uidvalidity'] ?? 0);
-			$total = (int)($status['messages'] ?? 0);
-			if ($total === 0) {
-				return [];
-			}
-
-			// Take the last $limit messages by sequence number (new mail arrives
-			// last). This deliberately avoids server-side SEARCH/SORT, which not
-			// every IMAP server supports (some reject `UID SORT … ALL` with
-			// "Illegal arguments"). The window is the newest $limit; the order
-			// within it is oldest-first — see the return below.
-			$start = max(1, $total - $limit + 1);
-			$ids = new Horde_Imap_Client_Ids($start . ':' . $total, true);
-
-			$query = new Horde_Imap_Client_Fetch_Query();
-			$query->uid();
-			$query->envelope();
-			$query->structure();
-			$fetched = $client->fetch($mailbox, $query, ['ids' => $ids]);
-
-			$messages = [];
-			foreach ($fetched as $data) {
-				$messages[] = $this->buildMessage($client, $mailbox, $data, $uidValidity);
-			}
-			// Oldest first, by UID rather than by the order the server happened to
-			// send the untagged FETCH responses in. UIDs increase strictly with
-			// arrival within a UIDVALIDITY (RFC 3501), so this is arrival order
-			// by definition rather than by convention — and the order is part of
-			// the contract, not a nicety. See IImapClient::fetchRecent.
-			usort($messages, static fn (ImapMessage $a, ImapMessage $b): int => $a->uid <=> $b->uid);
-			return $messages;
+			$client->openMailbox($connection->mailbox, Horde_Imap_Client::OPEN_READONLY);
 		} catch (Horde_Imap_Client_Exception $e) {
-			throw new ImapException('IMAP fetch failed: ' . $this->describe($e, $connection), 0, $e);
-		} finally {
 			$this->logout($client);
+			throw new ImapException('IMAP connection failed: ' . $this->describe($e, $connection), 0, $e);
 		}
+		return new HordeMailboxSession(
+			$client,
+			$connection->mailbox,
+			$this->logger,
+			fn (Horde_Imap_Client_Exception $e): string => $this->describe($e, $connection),
+		);
 	}
 
 	public function fetchParts(ImapConnection $connection, int $uidValidity, int $uid, array $mimeIds): array {
@@ -293,137 +240,6 @@ class HordeImapClient implements IImapClient {
 			$client->logout();
 		} catch (\Throwable $e) {
 			$this->logger->debug('Travel Manager: IMAP logout failed: ' . $e->getMessage());
-		}
-	}
-
-	private function buildMessage(
-		Horde_Imap_Client_Socket $client,
-		string $mailbox,
-		mixed $data,
-		int $uidValidity,
-	): ImapMessage {
-		$envelope = $data->getEnvelope();
-		$uid = (int)$data->getUid();
-
-		// Synthetic but stable when the header is missing or cannot be stored.
-		$messageId = MessageId::key((string)$envelope->message_id, $uidValidity, $uid);
-
-		$subject = (string)$envelope->subject;
-		$date = $this->toDate($envelope->date);
-		$body = $this->extractText($client, $mailbox, $data);
-		// Only worth carrying when there is nothing else to go on.
-		$structure = $body === '' ? MimeText::describe($data->getStructure()) : null;
-
-		return new ImapMessage(
-			$messageId,
-			$uid,
-			$uidValidity,
-			$subject,
-			$date,
-			$body,
-			$this->firstAddress($envelope->from),
-			$structure,
-			MimeText::pdfAttachments($data->getStructure()),
-		);
-	}
-
-	/**
-	 * Format the first From address for display: the personal name when the
-	 * sender gave one (that is what a mail client shows and what a human
-	 * recognises), otherwise the bare address.
-	 *
-	 * Horde hands back a Horde_Mail_Rfc822_List, which is untyped and may be
-	 * empty; a group address has no `bare_address`, hence the guards.
-	 */
-	private function firstAddress(mixed $list): ?string {
-		if ($list === null) {
-			return null;
-		}
-		foreach ($list as $address) {
-			$name = trim((string)($address->personal ?? ''));
-			$mail = trim((string)($address->bare_address ?? ''));
-			if ($name !== '' && $mail !== '') {
-				return $name . ' <' . $mail . '>';
-			}
-			$single = $name !== '' ? $name : $mail;
-			if ($single !== '') {
-				return $single;
-			}
-		}
-		return null;
-	}
-
-	/**
-	 * Fetch and decode the text of every inline text part (see MimeText for
-	 * which ones, and why not just the first), normalised to UTF-8 and bounded
-	 * by the memory guard.
-	 */
-	private function extractText(Horde_Imap_Client_Socket $client, string $mailbox, mixed $data): string {
-		$structure = $data->getStructure();
-		$partIds = MimeText::partIds($structure);
-		if ($partIds === []) {
-			return '';
-		}
-
-		$query = new Horde_Imap_Client_Fetch_Query();
-		foreach ($partIds as $partId) {
-			// `peek` => do NOT set the \Seen flag (read-only, V6).
-			$query->bodyPart($partId, ['peek' => true, 'length' => self::MAX_PART_FETCH]);
-		}
-		$result = $client->fetch($mailbox, $query, ['ids' => new Horde_Imap_Client_Ids([$data->getUid()])]);
-
-		$bodyData = null;
-		foreach ($result as $row) {
-			$bodyData = $row;
-			break;
-		}
-		if ($bodyData === null) {
-			return '';
-		}
-
-		$text = MimeText::text($structure, function (Horde_Mime_Part $part) use ($bodyData): string {
-			$partId = $part->getMimeId();
-			// One part that will not decode costs that part, never the message
-			// or the rest of the mailbox read: this runs inside the fetch loop,
-			// and the same email is read again on every run.
-			try {
-				$part->setContents(
-					(string)$bodyData->getBodyPart($partId),
-					['encoding' => $bodyData->getBodyPartDecode($partId)],
-				);
-				return MimeText::toUtf8((string)$part->getContents(), (string)$part->getCharset());
-			} catch (\Throwable $e) {
-				$this->logger->warning('Travel Manager: could not decode MIME part ' . $partId . ': ' . $e->getMessage());
-				return '';
-			}
-		});
-		return $this->normalise($text);
-	}
-
-	private function normalise(string $text): string {
-		$text = str_replace(["\r\n", "\r"], "\n", $text);
-		$text = preg_replace("/\n{3,}/", "\n\n", $text) ?? $text;
-		$text = trim($text);
-		if (strlen($text) > self::MAX_BODY_LENGTH) {
-			// mb_strcut, not substr: a cut through a multibyte character would
-			// leave invalid UTF-8 for the database and the prompt.
-			$text = mb_strcut($text, 0, self::MAX_BODY_LENGTH, 'UTF-8');
-		}
-		return $text;
-	}
-
-	private function toDate(mixed $value): ?\DateTimeImmutable {
-		if ($value instanceof \DateTimeInterface) {
-			return \DateTimeImmutable::createFromInterface($value);
-		}
-		$string = is_object($value) || is_string($value) ? trim((string)$value) : '';
-		if ($string === '') {
-			return null;
-		}
-		try {
-			return new \DateTimeImmutable($string);
-		} catch (\Throwable) {
-			return null;
 		}
 	}
 }

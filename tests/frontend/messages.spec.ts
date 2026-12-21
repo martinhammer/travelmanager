@@ -147,6 +147,13 @@ describe('messageNotices', () => {
 		expect(notices[0].text).toMatch(/not sent to the model/)
 	})
 
+	it('says an email that could not be read was skipped', () => {
+		const notices = messageNotices(message({ status: 'failed', failureKind: 'read' }))
+		expect(notices).toHaveLength(1)
+		expect(notices[0].type).toBe('error')
+		expect(notices[0].text).toMatch(/skipped/)
+	})
+
 	it('says nothing for a clean extraction', () => {
 		expect(messageNotices(message({ status: 'processed' }))).toEqual([])
 	})
