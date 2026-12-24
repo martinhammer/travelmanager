@@ -29,19 +29,29 @@ class ProcessedMessageMapper extends QBMapper {
 	}
 
 	/**
-	 * Dedup check (V6): has this user already processed this RFC Message-ID?
+	 * Dedup check (V6): which of these RFC Message-IDs does this user's ledger have?
+	 *
+	 * @param list<string> $messageIds
+	 * @return list<string>
 	 */
-	public function isProcessed(string $userId, string $messageId): bool {
-		$qb = $this->db->getQueryBuilder();
-		$qb->select('id')
-			->from($this->getTableName())
-			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
-			->andWhere($qb->expr()->eq('message_id', $qb->createNamedParameter($messageId)))
-			->setMaxResults(1);
-		$result = $qb->executeQuery();
-		$found = $result->fetch() !== false;
-		$result->closeCursor();
-		return $found;
+	public function findKnownMessageIds(string $userId, array $messageIds): array {
+		$known = [];
+		// Sliced because databases limit how many values one IN may hold.
+		foreach (array_chunk($messageIds, 500) as $slice) {
+			$qb = $this->db->getQueryBuilder();
+			$qb->select('message_id')
+				->from($this->getTableName())
+				->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+				->andWhere($qb->expr()->in('message_id', $qb->createNamedParameter($slice, IQueryBuilder::PARAM_STR_ARRAY)));
+			$result = $qb->executeQuery();
+			/** @var list<array{message_id: string}> $rows */
+			$rows = $result->fetchAll();
+			$result->closeCursor();
+			foreach ($rows as $row) {
+				$known[] = $row['message_id'];
+			}
+		}
+		return $known;
 	}
 
 	/**

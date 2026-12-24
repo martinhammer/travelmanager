@@ -152,6 +152,8 @@ const failureNotice = (message: MessageSummary): MessageNotice | null => {
 	// would read as the model's judgement rather than our failure to read it.
 	case 'no_text':
 		return { type: 'error', text: 'No readable text was found in this email, so it was not sent to the model' }
+	case 'read':
+		return { type: 'error', text: 'This email could not be read from the mailbox after several tries, so it was skipped. You can still read it there yourself.' }
 	default:
 		return null
 	}

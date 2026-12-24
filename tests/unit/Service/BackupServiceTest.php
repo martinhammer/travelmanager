@@ -15,6 +15,7 @@ use OCA\TravelManager\Exception\InvalidBackupException;
 use OCA\TravelManager\Service\BackupFormat;
 use OCA\TravelManager\Service\BackupImportPlanner;
 use OCA\TravelManager\Service\BackupService;
+use OCA\TravelManager\Service\ConfigService;
 use OCA\TravelManager\Service\IngestionLogger;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -32,6 +33,7 @@ final class BackupServiceTest extends TestCase {
 	private ProcessedMessageMapper&MockObject $messages;
 	private TaskMapMapper&MockObject $tasks;
 	private IDBConnection&MockObject $db;
+	private ConfigService&MockObject $config;
 	private BackupService $service;
 
 	protected function setUp(): void {
@@ -41,6 +43,7 @@ final class BackupServiceTest extends TestCase {
 		$this->messages = $this->createMock(ProcessedMessageMapper::class);
 		$this->tasks = $this->createMock(TaskMapMapper::class);
 		$this->db = $this->createMock(IDBConnection::class);
+		$this->config = $this->createMock(ConfigService::class);
 
 		$apps = $this->createMock(IAppManager::class);
 		$apps->method('getAppVersion')->willReturn('1.18.0');
@@ -58,6 +61,7 @@ final class BackupServiceTest extends TestCase {
 			$apps,
 			$time,
 			$this->db,
+			$this->config,
 		);
 	}
 
@@ -186,6 +190,8 @@ final class BackupServiceTest extends TestCase {
 		$this->trips->expects($this->once())->method('deleteAllForUser')->with('alice');
 		$this->messages->expects($this->once())->method('deleteAllForUser')->with('alice');
 		$this->tasks->expects($this->once())->method('deleteAllForUser')->with('alice');
+		// Mail the backup does not have must be read again.
+		$this->config->expects($this->once())->method('resetCursor')->with('alice');
 
 		$this->service->import('alice', $json, true);
 	}
@@ -198,6 +204,7 @@ final class BackupServiceTest extends TestCase {
 
 		$this->db->expects($this->once())->method('rollBack');
 		$this->db->expects($this->never())->method('commit');
+		$this->config->expects($this->never())->method('resetCursor');
 
 		$this->expectException(\RuntimeException::class);
 		$this->service->import('alice', $json, true);
@@ -211,6 +218,7 @@ final class BackupServiceTest extends TestCase {
 		$this->trips->expects($this->never())->method('deleteAllForUser');
 		$this->messages->expects($this->never())->method('deleteAllForUser');
 		$this->tasks->expects($this->never())->method('deleteAllForUser');
+		$this->config->expects($this->never())->method('resetCursor');
 
 		$this->service->import('bob', $json, false);
 	}

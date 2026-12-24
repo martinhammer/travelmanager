@@ -42,6 +42,8 @@ Each names its entry in `docs/decisions.md`. Do not break one without a new deci
 - **Booking state is two orthogonal axes**, never one column; **a message has
   two axes too** (what the pipeline saw, what the user decided).
 - **Failed extractions are retried per message**, not by wiping.
+- **The mailbox is read in full, with a UID cursor** that only passes settled
+  UIDs (in the ledger, or confirmed gone). Whatever deletes ledger rows resets it.
 - **Model load is paced by the app** (in-flight cap + hourly budget,
   `QueuePlanner`), not by how much mail is read; messages reach the model
   oldest first.
@@ -64,10 +66,11 @@ Each names its entry in `docs/decisions.md`. Do not break one without a new deci
 ## Pipeline (compact)
 
 ```
-DispatcherJob (TimedJob ~15 min)
+DispatcherJob (TimedJob 5 min)
   ├─ ExtractionQueue.reconcile() + pump()
-  └─ per enrolled user → UserIngestionJob → IngestionService.ingestForUser()
-       IMAP fetchRecent (read-only) → dedup → AttachmentService (PDF text)
+  └─ per enrolled user who is due (ReadSchedule) → UserIngestionJob → IngestionService.ingestForUser()
+       IMAP above the UID cursor (read-only) → dedup by envelope → body,
+       AttachmentService (PDF text)
        → messages.status = queued → ExtractionQueue.pump()
 pump(): QueuePlanner picks queued messages → ILlmService.scheduleText2Text
        → Task Processing (core:text2text)
@@ -79,6 +82,7 @@ UI (Vue, OCS): Calendar (default) | Bookings | Trips | Messages + detail sidebar
 
 **Pure, dependency-free units** (most of the tests live here; keep them free of
 OCP types): `ExtractionService`, `ListQuery`, `BookingMatcher`, `QueuePlanner`,
+`MailboxCursor`, `ReadSchedule`,
 `BackupFormat`, `BackupImportPlanner`, `MessageText`, `Imap/Html`,
 `Imap/ImapEndpoint`, `Pdf/PdfLayout`, `Db/ColumnText`.
 

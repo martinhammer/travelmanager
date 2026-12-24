@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
@@ -8,9 +8,10 @@ import NcPasswordField from '@nextcloud/vue/components/NcPasswordField'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcSettingsSection from '@nextcloud/vue/components/NcSettingsSection'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
+import { useFormatRelativeTime } from '@nextcloud/vue/composables/useFormatDateTime'
 import { loadState } from '@nextcloud/initial-state'
 import { showError, showSuccess } from '@nextcloud/dialogs'
-import { t } from '@nextcloud/l10n'
+import { n, t } from '@nextcloud/l10n'
 import BackupSection from './BackupSection.vue'
 import LlmInfo from './LlmInfo.vue'
 import {
@@ -19,6 +20,7 @@ import {
 	type UserSettings,
 	clearLogs,
 	fetchLogs,
+	fetchSettings,
 	runIngestNow,
 	saveSettings,
 	testConnection,
@@ -41,6 +43,23 @@ const form = reactive({
 	imapPassword: '',
 })
 const hasPassword = ref(initial.hasPassword)
+
+// How reading the mailbox is going. Shown, never edited, so it is kept apart
+// from the form: refreshing it must not touch what the user is typing.
+const progress = reactive({ lastReadAt: initial.lastReadAt, backlog: initial.backlog })
+const lastRead = useFormatRelativeTime(computed(() => new Date(progress.lastReadAt ?? 0)))
+const showProgress = (settings: UserSettings) => {
+	progress.lastReadAt = settings.lastReadAt
+	progress.backlog = settings.backlog
+}
+const refreshProgress = async () => {
+	try {
+		showProgress(await fetchSettings())
+	} catch (e) {
+		// Only the two progress lines are out of date; nothing to interrupt for.
+	}
+}
+
 const securityOptions = ['ssl', 'tls', 'none']
 const saving = ref(false)
 
@@ -53,6 +72,9 @@ const onSave = async () => {
 		}
 		const updated = await saveSettings(payload)
 		hasPassword.value = updated.hasPassword
+		// The server keeps the interval within its limits.
+		form.intervalMinutes = updated.intervalMinutes
+		showProgress(updated)
 		form.imapPassword = ''
 		showSuccess(t('travelmanager', 'Settings saved'))
 	} catch (e) {
@@ -105,7 +127,7 @@ const onRunNow = async () => {
 		showError(t('travelmanager', 'Reading the mailbox failed — see the activity log below'))
 	} finally {
 		running.value = false
-		await refreshLogs()
+		await Promise.all([refreshLogs(), refreshProgress()])
 	}
 }
 
@@ -131,7 +153,7 @@ const confirmWipe = async () => {
 		showError(t('travelmanager', 'Could not wipe the data'))
 	} finally {
 		wiping.value = false
-		await refreshLogs()
+		await Promise.all([refreshLogs(), refreshProgress()])
 	}
 }
 
@@ -178,7 +200,16 @@ onMounted(refreshLogs)
 		<NcTextField v-model="form.intervalMinutes"
 			:class="$style.field"
 			type="number"
-			:label="t('travelmanager', 'Check interval (minutes)')" />
+			min="5"
+			max="1440"
+			:label="t('travelmanager', 'Check interval (minutes)')"
+			:helper-text="t('travelmanager', 'How often the mailbox is checked for new mail. While older mail is still being read, it is read on every background run.')" />
+		<p v-if="progress.lastReadAt" :class="$style.progress">
+			{{ t('travelmanager', 'Last checked {time}', { time: lastRead }) }}
+		</p>
+		<p v-if="progress.backlog > 0" :class="$style.progress">
+			{{ n('travelmanager', 'Reading your mailbox: about %n message left', 'Reading your mailbox: about %n messages left', progress.backlog) }}
+		</p>
 
 		<div :class="$style.actions">
 			<NcButton variant="primary" :disabled="saving" @click="onSave">
@@ -267,6 +298,10 @@ onMounted(refreshLogs)
    overlap the control above (NcTextField draws its label on the top border). */
 .field {
 	margin-block-end: 14px;
+}
+
+.progress {
+	color: var(--color-text-maxcontrast);
 }
 
 .selectField {

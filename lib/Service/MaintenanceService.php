@@ -25,6 +25,7 @@ class MaintenanceService {
 		private ProcessedMessageMapper $processedMessageMapper,
 		private TaskMapMapper $taskMapMapper,
 		private IngestionLogger $activityLog,
+		private ConfigService $configService,
 		private IDBConnection $db,
 	) {
 	}
@@ -43,6 +44,8 @@ class MaintenanceService {
 			$this->db->rollBack();
 			throw $e;
 		}
+		// After the commit: the cursor stands for the rows just deleted.
+		$this->configService->resetCursor($userId);
 
 		$this->activityLog->warning(
 			$userId,

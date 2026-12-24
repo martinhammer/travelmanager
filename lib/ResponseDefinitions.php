@@ -200,6 +200,8 @@ namespace OCA\TravelManager;
  *     intervalMinutes: int,
  *     hasPassword: bool,
  *     isConfigured: bool,
+ *     lastReadAt: string|null,
+ *     backlog: int,
  * }
  *
  * @psalm-type TravelManagerAdminSettings = array{

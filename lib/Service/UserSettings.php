@@ -21,6 +21,10 @@ class UserSettings implements \JsonSerializable {
 		public readonly string $mailbox,
 		public readonly int $intervalMinutes,
 		public readonly bool $hasPassword,
+		/** When the mailbox was last read (ISO 8601), null when never. */
+		public readonly ?string $lastReadAt = null,
+		/** Messages in the mailbox still to be looked at. */
+		public readonly int $backlog = 0,
 	) {
 	}
 
@@ -55,6 +59,8 @@ class UserSettings implements \JsonSerializable {
 			'intervalMinutes' => $this->intervalMinutes,
 			'hasPassword' => $this->hasPassword,
 			'isConfigured' => $this->isConfigured(),
+			'lastReadAt' => $this->lastReadAt,
+			'backlog' => $this->backlog,
 		];
 	}
 }

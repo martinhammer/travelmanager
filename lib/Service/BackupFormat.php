@@ -25,15 +25,18 @@ use OCA\TravelManager\Service\Dto\BackupTrip;
  */
 class BackupFormat {
 	public const FORMAT = 'travelmanager-backup';
-	/** Bump on any change an older build could not read; older files stay readable. */
-	public const VERSION = 1;
+	/**
+	 * Bump on any change an older build could not read; older files stay readable.
+	 * 2: messages may have the failure kind `read`.
+	 */
+	public const VERSION = 2;
 	/** Every date in the file: stored wall-clock, no offset (V8). */
 	public const DATE_FORMAT = 'Y-m-d\TH:i:s';
 
 	private const BOOKING_STATUSES = ['active', 'cancelled', 'superseded'];
 	private const REVIEW_STATES = ['draft', 'confirmed', 'discarded', 'archived'];
 	private const MESSAGE_STATUSES = ['queued', 'processing', 'processed', 'failed', 'no_booking', 'dropped', 'related'];
-	private const FAILURE_KINDS = ['schedule', 'provider', 'validation', 'no_text'];
+	private const FAILURE_KINDS = ['schedule', 'provider', 'validation', 'no_text', 'read'];
 	private const TRIP_TYPES = ['work', 'leisure'];
 
 	// Limits on what a file can make us store, or send to the model. A file is

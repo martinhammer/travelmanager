@@ -107,6 +107,11 @@ class ProcessedMessage extends Entity implements \JsonSerializable {
 	 * hides the fault. Not retryable — there is no text to retry with.
 	 */
 	public const FAILURE_NO_TEXT = 'no_text';
+	/**
+	 * The email itself could not be read from the mailbox, run after run, so it
+	 * was recorded by its headers and skipped. Not retryable: there is no text.
+	 */
+	public const FAILURE_READ = 'read';
 
 	protected string $userId = '';
 	protected string $mailbox = '';

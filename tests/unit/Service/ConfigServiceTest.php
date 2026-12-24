@@ -6,6 +6,7 @@ namespace Service;
 
 use OCA\TravelManager\Imap\ImapEndpointResolver;
 use OCA\TravelManager\Service\ConfigService;
+use OCA\TravelManager\Service\Dto\CursorState;
 use OCP\Config\IUserConfig;
 use OCP\IAppConfig;
 use OCP\IUserManager;
@@ -81,5 +82,73 @@ final class ConfigServiceTest extends TestCase {
 	public function testAnEmptyHostMayBeSavedAsUnconfigured(): void {
 		$this->userConfig->expects($this->atLeastOnce())->method('setValueString');
 		$this->service->setUserSettings('alice', ['imapHost' => '', 'imapPort' => 993, 'imapSecurity' => 'ssl']);
+	}
+
+	/** Config that remembers, for what is written and read back. */
+	private function rememberConfig(): void {
+		$stored = [];
+		$this->userConfig->method('setValueString')->willReturnCallback(
+			static function (string $userId, string $app, string $key, string $value) use (&$stored): bool {
+				$stored[$userId][$key] = $value;
+				return true;
+			},
+		);
+		$this->userConfig->method('getValueString')->willReturnCallback(
+			static function (string $userId, string $app, string $key, string $default = '') use (&$stored): string {
+				return $stored[$userId][$key] ?? $default;
+			},
+		);
+		$this->userConfig->method('deleteUserConfig')->willReturnCallback(
+			static function (string $userId, string $app, string $key) use (&$stored): void {
+				unset($stored[$userId][$key]);
+			},
+		);
+	}
+
+	public function testTheCheckIntervalIsKeptWithinADay(): void {
+		$this->rememberConfig();
+		foreach ([1 => 5, 5 => 5, 60 => 60, 1440 => 1440, 100000 => 1440] as $given => $kept) {
+			$this->service->setUserSettings('alice', ['intervalMinutes' => $given]);
+			$this->assertSame($kept, $this->service->getIntervalMinutes('alice'));
+		}
+	}
+
+	public function testTheCursorIsReadBackAsWritten(): void {
+		$this->rememberConfig();
+		$this->assertNull($this->service->getCursor('alice'));
+
+		$start = new CursorState('box', 7, 0);
+		$this->service->startCursor('alice', $start);
+		$this->assertEquals($start, $this->service->getCursor('alice'));
+
+		$held = new CursorState('box', 7, 11, 12, 2);
+		$this->assertTrue($this->service->moveCursor('alice', $start, $held));
+		$this->assertEquals($held, $this->service->getCursor('alice'));
+		$this->assertNull($this->service->getCursor('bob'));
+	}
+
+	public function testACursorResetDuringAReadIsNotWrittenBack(): void {
+		$this->rememberConfig();
+		$start = new CursorState('box', 7, 0);
+		$this->service->startCursor('alice', $start);
+		$this->service->setCursorBacklog('alice', 40);
+
+		$this->service->resetCursor('alice');
+
+		$this->assertFalse($this->service->moveCursor('alice', $start, new CursorState('box', 7, 20)));
+		$this->assertNull($this->service->getCursor('alice'));
+		$this->assertSame(0, $this->service->getCursorBacklog('alice'));
+	}
+
+	public function testSettingsSayHowReadingIsGoing(): void {
+		$this->rememberConfig();
+		$this->assertNull($this->service->getUserSettings('alice')->lastReadAt);
+
+		$this->service->setLastReadAt('alice', 1_800_000_000);
+		$this->service->setCursorBacklog('alice', 40);
+
+		$settings = $this->service->getUserSettings('alice')->jsonSerialize();
+		$this->assertSame('2027-01-15T08:00:00+00:00', $settings['lastReadAt']);
+		$this->assertSame(40, $settings['backlog']);
 	}
 }
