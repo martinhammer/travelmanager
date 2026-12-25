@@ -34,6 +34,7 @@ start. One line per item: date, the skill it concerns, what to do.
 - ⏳ **Next step** (refreshed 2026-12-20): paging (`docs/paging-spec.md`, roadmap
   #17) and the mailbox cursor (`docs/mailbox-cursor-spec.md`, roadmap #1) are in.
   Further prompt work is roadmap #4. The roadmap and its order live in the Travel
-  Manager roadmap doc; next come applying follow-up emails (#2), retention and the archive sweep with
+  Manager roadmap doc; next come applying follow-up emails (#2, spec drafted, on hold until the design is done:
+  `docs/follow-up-emails-spec.md`), retention and the archive sweep with
   `body_text`/`last_response` GC (#3), and the extraction quality loop (#4).
   Scanned PDF attachments (OCR) and Calendar/Notes projection remain deferred.
