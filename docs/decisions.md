@@ -11,7 +11,7 @@ one-line form of each is in `CLAUDE.md`. Add new entries here, dated.
 - Times are local wall-clock
 - Trips are first-class in MVP
 - Draft-then-confirm
-- One message = one booking (MVP)
+- A later email proposes an update, which only the user applies
 - Whether two emails describe one booking is a judgement, not a key
 - Train and bus are the flight shape, not a new one
 - Booking state is two orthogonal axes, never one column
@@ -88,21 +88,41 @@ code follows the overrides.
 - **Trips are first-class in MVP** with manual booking→trip linking (auto-clustering deferred).
 - **Draft-then-confirm**: LLM output is stored as drafts; nothing is pushed to
   Calendar/Notes until the user confirms (Calendar/Notes projection is deferred).
-- **One message = one booking (MVP).** The *first* email about a booking creates
-  it. A later email describing the same booking is **reported, never applied**:
-  `applyExtraction` returns an `AppliedExtraction` (created + related) holding a
-  `RelatedBooking` (id + description + reason slug + whether it was suppressed)
-  instead of writing, and the message lands in `messages.status = related` —
-  named in its notes *and* linked by id in `related_booking_ids`, so the UI can
-  open the booking it matched.
-  **Why:** an extraction is a full replacement, not a patch — the old code
-  overwrote every column including nulls, so a follow-up email that omitted the
-  confirmation number erased it, and a change email listing one leg of a two-leg
-  flight truncated `details.segments`. Proper update semantics (which fields
-  merge, which replace, what a partial email means) is a design question in its
-  own right and is deferred until the simple flow is solid. **Consequence to keep in
-  mind:** a cancellation email no longer cancels the booking — it is flagged and
-  the user acts. `describeRelated` calls that case out by name.
+- **A later email proposes an update, which only the user applies** (2026-12-24,
+  Martin, roadmap #2, spec `docs/follow-up-emails-spec.md`; **draft, on hold: the design is still under
+  review, do not build to this entry yet**).
+  Replaces "One message = one booking (MVP)", under which a later email was
+  reported and never applied. That is still what the code does until the spec is
+  implemented. The *first* email about a booking creates it. A later email that is
+  a sure match becomes a **proposal** in a table of its own; the booking is not
+  touched until the user applies it. A match that is not sure still becomes a draft
+  in a duplicate group.
+  **Why the old rule existed, and still binds:** an extraction is a full
+  replacement, not a patch. The old code overwrote every column including nulls, so
+  a follow-up that omitted the confirmation number erased it, and a change email
+  listing one leg of a two-leg flight truncated `details.segments`. Hence:
+  - **Missing means unknown, never removed; a change to one leg changes only that
+    leg; passengers are added, never removed.** An airline that sends one email per
+    traveller names only one of them in each.
+  - **App code finds the change, not the model's `changed` label**
+    (`UpdatePlanner`, pure). It is worked out against the booking as it stands when
+    you look, so a proposal with nothing left closes itself.
+  - **Never applied on its own, not even a plain time change.** One click is cheap,
+    and old mail can turn up late.
+  - **One proposal per email, oldest first by the email's sent date.** Per value,
+    the most recently *sent* email wins, whatever order they arrived or were
+    applied in. Additions from an older email are still offered.
+  - **In place, not a new booking.** The id, trip and review state stay;
+    `superseded` stays reserved.
+  - **A cancelled leg is a flag on the segment** and the booking stays active. A
+    reroute replaces the legs between the same start and end, with no condition on
+    dates: a rerouted flight may well arrive a day later.
+  - **Reference and confirmation number are only filled when empty**, because the
+    matcher relies on them.
+  - **Undo is one step**, for the latest applied update, and keeps only the old
+    values of what it changed. These are not booking versions.
+  - **No backfill** of emails already stored as `related`; a Retry turns one into a
+    proposal.
 - **Whether two emails describe one booking is a judgement, not a key.** The
   original rule was a single SQL conjunction on
   `(user_id, type, provider, booking_reference)`. Two real emails walked through
@@ -331,7 +351,9 @@ code follows the overrides.
       the earliest (`firstDuplicate`, extracted alongside `firstDraft` over a
       shared `earliest`). `CalendarItem.duplicate` is the row's
       `hasPossibleDuplicate`, which the server works out, since the rule involves
-      every *other* booking.
+      every *other* booking. **A pending update is the exception** (2026-12-24,
+      approved in the mocks, not built yet): its bar does get an update icon and an
+      amber outline, because it has no second bar to give it away.
     - **`hasPossibleDuplicate` looks for a live partner** rather than
       testing `duplicateGroupId`: a group whose only other member you discarded
       still leaves an id on the row, and a mark with nothing left to compare
@@ -362,7 +384,7 @@ code follows the overrides.
   - **Discard and archive are soft.** The row survives as a tombstone, so the user
     can undo *and* so a later email about the same booking cannot resurrect a
     discarded booking as a fresh draft (a match never writes to the existing row
-    at all, `review_state` least of all). **Discarding unlinks the booking from
+    by itself, and an update the user applies never writes `review_state`). **Discarding unlinks the booking from
     its trip**, archiving deliberately does not: discarding says the booking is
     wrong, and leaving it filed would keep a rejected booking feeding the trip's
     derived dates and type lozenges, while archiving says the travel happened and
