@@ -1024,16 +1024,16 @@
         },
         {
             "name": "prinsfrank/pdfparser",
-            "version": "v4.10.0",
+            "version": "v4.11.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/PrinsFrank/pdfparser.git",
-                "reference": "384c1e4d28188abb21224137182bdcc6ad32eaf3"
+                "reference": "8c04ccec381fcd9acf5da00c2e8a0b048b61f4e5"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/PrinsFrank/pdfparser/zipball/384c1e4d28188abb21224137182bdcc6ad32eaf3",
-                "reference": "384c1e4d28188abb21224137182bdcc6ad32eaf3",
+                "url": "https://api.github.com/repos/PrinsFrank/pdfparser/zipball/8c04ccec381fcd9acf5da00c2e8a0b048b61f4e5",
+                "reference": "8c04ccec381fcd9acf5da00c2e8a0b048b61f4e5",
                 "shasum": ""
             },
             "require": {
@@ -1047,7 +1047,7 @@
             },
             "require-dev": {
                 "friendsofphp/php-cs-fixer": "^3.65",
-                "phpstan/phpstan": "2.3.7",
+                "phpstan/phpstan": "2.4.0",
                 "phpstan/phpstan-deprecation-rules": "^2.0",
                 "phpstan/phpstan-phpunit": "^2.1",
                 "phpstan/phpstan-strict-rules": "^2",
@@ -1065,18 +1065,39 @@
             "license": [
                 "MIT"
             ],
-            "description": "PHP library to Read and extract text & images from PDFs - Fast & Low memory - Built from scratch",
+            "authors": [
+                {
+                    "name": "Frank Prins",
+                    "email": "pdfparser@prinsfrank.nl",
+                    "homepage": "https://prinsfrank.nl",
+                    "role": "Developer"
+                }
+            ],
+            "description": "PHP library to Read and extract text, markdown, metadata & images from PDFs - Fast & Low memory - Built from scratch",
+            "keywords": [
+                "extract",
+                "extraction",
+                "images",
+                "markdown",
+                "metadata",
+                "parse",
+                "parser",
+                "pdf",
+                "xmp"
+            ],
             "support": {
+                "email": "pdfparser@prinsfrank.nl",
                 "issues": "https://github.com/PrinsFrank/pdfparser/issues",
-                "source": "https://github.com/PrinsFrank/pdfparser/tree/v4.10.0"
+                "security": "https://github.com/PrinsFrank/pdfparser/security",
+                "source": "https://github.com/PrinsFrank/pdfparser/tree/v4.11.0"
             },
             "funding": [
                 {
-                    "url": "https://github.com/PrinsFrank",
+                    "url": "https://github.com/sponsors/PrinsFrank/",
                     "type": "github"
                 }
             ],
-            "time": "2026-12-10T20:07:31+00:00"
+            "time": "2026-12-18T09:23:29+00:00"
         }
     ],
     "packages-dev": [
@@ -1126,8 +1147,7 @@
                 "issues": "https://github.com/nextcloud-deps/ocp/issues",
                 "source": "https://github.com/nextcloud-deps/ocp/tree/stable33"
             },
-            "time": "2026-12-15T17:30:34+00:00",
-            "published-time": "2026-12-15T17:30:39+00:00"
+            "time": "2026-12-15T17:30:34+00:00"
         },
         {
             "name": "psr/clock",
@@ -1346,5 +1366,5 @@
         "php": "8.2",
         "ext-gd": "8.2.0"
     },
-    "plugin-api-version": "2.11.0"
+    "plugin-api-version": "2.9.0"
 }
