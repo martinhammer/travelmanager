@@ -217,12 +217,41 @@
       <code><![CDATA[deleteImapPassword]]></code>
     </PossiblyUnusedMethod>
   </file>
+  <file src="lib/Service/Dto/AppliedUpdate.php">
+    <PossiblyUnusedMethod>
+      <code><![CDATA[__construct]]></code>
+    </PossiblyUnusedMethod>
+  </file>
+  <file src="lib/Service/Dto/ExtractedUpdate.php">
+    <PossiblyUnusedMethod>
+      <code><![CDATA[__construct]]></code>
+    </PossiblyUnusedMethod>
+  </file>
+  <file src="lib/Service/Dto/UpdateChange.php">
+    <PossiblyUnusedMethod>
+      <code><![CDATA[fromJson]]></code>
+    </PossiblyUnusedMethod>
+  </file>
+  <file src="lib/Service/Dto/UpdatePlan.php">
+    <PossiblyUnusedProperty>
+      <code><![CDATA[$legsNotPlaced]]></code>
+      <code><![CDATA[$notes]]></code>
+      <code><![CDATA[$reason]]></code>
+      <code><![CDATA[$replaced]]></code>
+      <code><![CDATA[$token]]></code>
+    </PossiblyUnusedProperty>
+  </file>
   <file src="lib/Service/ExtractionQueue.php">
     <PossiblyUnusedMethod>
       <code><![CDATA[__construct]]></code>
     </PossiblyUnusedMethod>
   </file>
   <file src="lib/Service/ExtractionResultHandler.php">
+    <PossiblyUnusedMethod>
+      <code><![CDATA[__construct]]></code>
+    </PossiblyUnusedMethod>
+  </file>
+  <file src="lib/Service/FieldAges.php">
     <PossiblyUnusedMethod>
       <code><![CDATA[__construct]]></code>
     </PossiblyUnusedMethod>
@@ -241,6 +270,11 @@
     <PossiblyUnusedMethod>
       <code><![CDATA[__construct]]></code>
     </PossiblyUnusedMethod>
+  </file>
+  <file src="lib/Service/UpdatePlanner.php">
+    <UnusedClass>
+      <code><![CDATA[UpdatePlanner]]></code>
+    </UnusedClass>
   </file>
   <file src="lib/Settings/AdminSection.php">
     <UnusedClass>

@@ -236,10 +236,7 @@ class BookingMatcher {
 	 * generic to identify a booking at all.
 	 */
 	public function normalizeIdentifier(?string $value): ?string {
-		if ($value === null) {
-			return null;
-		}
-		$stripped = preg_replace('/[^A-Z0-9]/', '', strtoupper($value)) ?? '';
+		$stripped = TextFold::code($value) ?? '';
 		if (strlen($stripped) < self::MIN_IDENTIFIER_LENGTH) {
 			return null;
 		}
@@ -418,8 +415,10 @@ class BookingMatcher {
 	private function serviceNumbers(array $details): array {
 		$out = [];
 		foreach ($this->segments($details) as $segment) {
-			$number = $this->normalizeIdentifierLoose($this->stringField($segment, 'flightNumber'))
-				?? $this->normalizeIdentifierLoose($this->stringField($segment, 'serviceNumber'));
+			// Short by nature ("EY42"), so not through the booking-reference
+			// length floor.
+			$number = TextFold::code($this->stringField($segment, 'flightNumber'))
+				?? TextFold::code($this->stringField($segment, 'serviceNumber'));
 			if ($number !== null && !in_array($number, $out, true)) {
 				$out[] = $number;
 			}
@@ -445,18 +444,6 @@ class BookingMatcher {
 			}
 		}
 		return $out;
-	}
-
-	/**
-	 * A service number is short by nature ("EY42", "KD-74"), so it cannot go
-	 * through the booking-reference length floor.
-	 */
-	private function normalizeIdentifierLoose(?string $value): ?string {
-		if ($value === null) {
-			return null;
-		}
-		$stripped = preg_replace('/[^A-Z0-9]/', '', strtoupper($value)) ?? '';
-		return $stripped === '' ? null : $stripped;
 	}
 
 	/* ------------------------------------------------------------------ shared */

@@ -165,6 +165,17 @@ undo(BookingState $current, list<UpdateChange> $changes): ?BookingState  // null
   `cancel_booking`, `cancel_leg`, `add_passenger`, `replace_legs`, `add_leg`.
   `path` addresses `details` as it is before this change set, e.g.
   `segments.1.departureLocal`, `passengers.0.name`, `segments.0-1` for a block.
+- *Built:* one more kind, **`order_legs`** (path `segments`), comes with a change
+  that puts the legs in another order. Without the old positions Undo and
+  `FieldAges` could not find a leg again. It is bookkeeping: the card skips it. The
+  card also skips paths ending in a timezone, and `segments.N.seats.M.passenger`
+  when it has a `before`, which only follows a corrected name. Without one it says
+  whose seat it is (§5.5), and that is shown.
+- *Built:* Undo leaves a field that was missing before as not there, whether it had
+  been null, empty or absent. Nothing reads those differently, and `LegLayout::same`
+  compares them as equal.
+- *Built:* `UpdatePlan::$legsNotPlaced` is true when the email gave a leg that pairs
+  with nothing and says too little to add; §6.2 needs it for its note.
 - Several entries for one booking are planned in turn, each on the result of the
   one before, and give one plan.
 - The input is loose JSON from a model. The planner must accept any shape without
@@ -223,7 +234,19 @@ old flight means nothing on the new one.
 Example: OSL–BRU SK123, BRU–OSL SK124, and an email with OSL–CPH SK234 and
 CPH–BRU SK345. The first leg becomes two; the return is untouched.
 
-*Spec:* an incoming leg that is still left over is proposed as `add_leg`. No old
+*Built:* a run of one leg for one leg, where either has no service number, is the
+same service on another day. It is paired, not replaced, or the flight number and
+seat the email left out would go.
+
+**A cancelled leg does not take over a new service** (Martin, 2026-12-30). When the
+booking's leg is cancelled, step 2 does not pair it with a leg of another number, and
+the one-for-one rule above does not apply. Both become `replace_legs`, so what runs
+instead is not cancelled. A leg with the same service number still pairs and is not
+reinstated, and an email from before the cancellation is still replaced (§5.7).
+
+*Spec:* an incoming leg that is still left over is proposed as `add_leg`, if it has a
+service number or both places (*built:* a date alone would be added again by every
+email that repeats it). No old
 leg is removed because of it. Legs are put in departure order after any change.
 
 ### 5.4 Fields
@@ -250,7 +273,7 @@ comparing it would propose noise. The title is never touched.
   another day it proposes the new day and keeps the stored time. A stored 00:00:00
   counts as "time not known" and may be filled.
 - **Timezones** follow their time: written with it, or filled when empty, and never
-  shown as a row of their own.
+  shown as a row of their own. *Built:* so a timezone by itself makes no proposal.
 
 ### 5.5 Passengers and seats
 
@@ -278,7 +301,16 @@ or gets one by this same update, the seat is written to `segments.N.seats` under
 that passenger. An existing single `seat` moves into the list under the passenger
 the booking had, if there was just one. Seats in `seats` are paired by passenger
 with the name rules above; an entry without a name pairs with another without a
-name, or with the only passenger.
+name, or with the only passenger. *Built:* a single seat of a booking with several
+passengers moves into the list without a name. The move is two changes,
+`segments.N.seat` to nothing and a new entry in `seats`, which the card shows as one
+row, and it does not make the seat any newer (§5.7). A corrected passenger name is
+corrected in `seats` too.
+
+**A named seat that is a seat without a passenger (same seat and coach) fills in the
+passenger** (Martin, 2026-12-30). It is a change like any other and the card shows it:
+Seat 12A | — | Ola Nordmann. Without it, that traveller's next seat would be added
+beside the old one. A coach the email leaves out does not count against the match.
 
 ### 5.6 Reference numbers
 
