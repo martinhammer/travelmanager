@@ -276,9 +276,9 @@ export interface MessageDetail {
 
 /** The counts the client cannot make, since it holds only the loaded pages. */
 export interface Summary {
-	draftBookings: number
+	/** Drafts and possible duplicates, each booking once. */
+	bookingsToReview: number
 	messagesNeedingAttention: number
-	possibleDuplicates: number
 	bookingTypes: string[]
 	messages: number
 	bookings: number

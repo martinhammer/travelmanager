@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Booking } from '../../src/api'
+import type { Booking, ReviewState } from '../../src/api'
 import {
 	bookingSpan,
 	carFields,
@@ -292,9 +292,15 @@ describe('decodeHtmlEntities', () => {
 
 describe('passesReviewFilter', () => {
 	it('agrees with the server on every chip', () => {
-		const draft = booking({ reviewState: 'draft' })
-		expect(['all', 'draft', 'confirmed', 'duplicates'].filter((filter) => passesReviewFilter(filter, draft, false)))
-			.toEqual(['all', 'draft'])
-		expect(passesReviewFilter('duplicates', draft, true)).toBe(true)
+		const passing = (reviewState: ReviewState, duplicate = false): string[] =>
+			['all', 'review', 'settled', 'put_away']
+				.filter((filter) => passesReviewFilter(filter, booking({ reviewState }), duplicate))
+
+		expect(passing('draft')).toEqual(['all', 'review'])
+		expect(passing('draft', true)).toEqual(['all', 'review'])
+		expect(passing('confirmed')).toEqual(['all', 'settled'])
+		expect(passing('confirmed', true)).toEqual(['all', 'review'])
+		expect(passing('archived')).toEqual(['all', 'put_away'])
+		expect(passing('discarded')).toEqual(['all', 'put_away'])
 	})
 })

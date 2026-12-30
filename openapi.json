@@ -755,23 +755,18 @@
             "Summary": {
                 "type": "object",
                 "required": [
-                    "draftBookings",
+                    "bookingsToReview",
                     "messagesNeedingAttention",
-                    "possibleDuplicates",
                     "bookingTypes",
                     "messages",
                     "bookings"
                 ],
                 "properties": {
-                    "draftBookings": {
+                    "bookingsToReview": {
                         "type": "integer",
                         "format": "int64"
                     },
                     "messagesNeedingAttention": {
-                        "type": "integer",
-                        "format": "int64"
-                    },
-                    "possibleDuplicates": {
                         "type": "integer",
                         "format": "int64"
                     },
@@ -1456,7 +1451,7 @@
                     {
                         "name": "filter",
                         "in": "query",
-                        "description": "Which bookings: all (default), draft, confirmed, discarded, archived, visible (neither discarded nor archived) or duplicates (those that may be the same as another)",
+                        "description": "Which bookings: all (default), or one of three that share them out: review (drafts and possible duplicates), settled (confirmed, with nothing to review), put_away (archived or discarded); or visible (all but put_away)",
                         "schema": {
                             "type": "string",
                             "nullable": true,
@@ -3042,7 +3037,7 @@
                     {
                         "name": "filter",
                         "in": "query",
-                        "description": "Which messages: all (default), attention (failed or dropped, not discarded), waiting (queued or processing), discarded, or one status: queued, processing, processed, failed, no_booking, dropped, related",
+                        "description": "Which messages: all (default), or one of five that share them out: waiting (queued or processing), attention (failed or dropped), bookings (processed or related), no_booking, discarded",
                         "schema": {
                             "type": "string",
                             "nullable": true,
@@ -3635,7 +3630,7 @@
         "/ocs/v2.php/apps/travelmanager/api/messages/{id}/discard": {
             "post": {
                 "operationId": "message-discard",
-                "summary": "Discard a message, so it stops counting as needing attention",
+                "summary": "Discard a message, so it is listed as discarded and no longer asks for attention",
                 "description": "For the rows a retry cannot help: an email that is genuinely about travel but carries nothing a booking needs will be refused again however often it is re-run. The row itself is kept — it is the dedup key, and deleting it would only have the next mailbox read ingest the same email again.",
                 "tags": [
                     "message"
@@ -3761,7 +3756,7 @@
             },
             "delete": {
                 "operationId": "message-restore",
-                "summary": "Restore a discarded message, so it counts as needing attention again",
+                "summary": "Restore a discarded message to where it was listed before",
                 "tags": [
                     "message"
                 ],

@@ -1,11 +1,10 @@
 # Apply follow-up emails — spec
 
-Status: **DRAFT, ON HOLD — do not build** (2026-12-24), roadmap #2. Martin is still
-reviewing the mocks, and the outcome will be folded in here before this is ready.
-Based on the feature definition and mocks as they stood that day. A later email about a booking
-you already have becomes a **proposed update** on that booking; the user applies
-or rejects it. Points this spec settled beyond the definition are marked *Spec:*,
-and the two still open are in §12.
+Status: **ready to build, not built yet** (2026-12-30), roadmap #2. Based on the
+feature definition and mocks Martin approved that day. A later email about a booking
+you already have becomes a **proposed update** on that booking; the user applies or
+rejects it. Points this spec settled beyond the definition are marked *Spec:*. Nothing
+is open.
 
 ## 1. Why
 
@@ -31,12 +30,14 @@ In: proposals from sure matches (`matched_identifier`, `matched_itinerary`):
 - added or changed seat, coach, platform, terminal, gate, room, baggage;
 - an added passenger; a name correction on the same ticket.
 
-Also in: apply, reject, review again, one-step Undo, History, the places that
-point to a pending update, backup format 3.
+Also in: apply, reject, restore, one-step Undo, the places that point to a pending
+update, backup format 3, and the new chips and labels of the Bookings and Messages
+lists (§8.3, §8.5).
 
 Out: applying without confirmation, bulk apply, a change of booking type, manual
 editing, booking versions, notifications outside the app, external calendars (#5),
-a backfill of old `related` emails, reinstating a cancelled booking.
+a backfill of old `related` emails, reinstating a cancelled booking, buttons to step
+through everything that needs review (a roadmap item of its own).
 
 Unchanged: a match that is not sure still stores a draft in a duplicate group.
 
@@ -55,10 +56,10 @@ refused by Nextcloud's schema checks on some versions.)
 | `source_message_id` | string 255, not null | Message-ID of the email |
 | `sent_at` | datetime, not null | the email's `messages.sent_at`; when it has none, the time the row is made |
 | `extracted` | text, not null | JSON **list** of what the email said about this booking (§4.3) |
-| `state` | string 32, default `pending` | `pending`, `applied`, `rejected`, `up_to_date` |
-| `reason` | string 32, null | why it is `up_to_date`: `nothing_new`, `older`, `change_not_found` |
-| `changes` | text, null | JSON list of changes with old and new value: written on apply (what Undo restores) and on reject (what History shows) |
-| `created_at`, `decided_at` | datetime | `decided_at` is set on apply and reject |
+| `state` | string 32, default `pending` | `pending`, `applied`, `rejected` |
+| `reason` | string 32, null | set only on a `rejected` row that **closed itself**: `replaced` (a newer email decided it) or `nothing_new` (the booking already says this) |
+| `changes` | text, null | JSON list of changes with old and new value, written on apply: what Undo restores |
+| `created_at`, `decided_at` | datetime | `decided_at` is set on apply and reject, and when a row closes itself |
 
 Indexes: `tm_upd_user_booking` (`user_id`, `booking_id`, `state`) and
 `tm_upd_user_message` (`user_id`, `source_message_id`).
@@ -66,10 +67,15 @@ Indexes: `tm_upd_user_booking` (`user_id`, `booking_id`, `state`) and
 New `Db/BookingUpdate` and `Db/BookingUpdateMapper`. Every query filters on
 `user_id`.
 
-**What `state` means.** `applied` and `rejected` are user decisions.
-`pending` and `up_to_date` are worked out: a proposal the user has not decided is
-`pending` if the planner finds something to change, otherwise `up_to_date`. It is
-stored only so the server can filter and count. §6.1 says when it is refreshed.
+**Who decides `state`.** `applied`, and `rejected` without a reason, are the user's
+decisions. `pending`, and `rejected` with a reason, are worked out: an update the
+user has not decided is `pending` while the planner finds something to change, and
+closes itself when nothing is left. It is stored only so the server can filter and
+count. §6.1 says when it is refreshed.
+
+An email with nothing new for the booking (a check-in reminder) gets **no row**
+(§6.2). `nothing_new` is for a proposal that had something, until an applied update
+or an edit said the same.
 
 ### 3.2 `details`
 
@@ -80,8 +86,7 @@ stored only so the server can filter and count. §6.1 says when it is refreshed.
 No other column changes. `start_date`/`end_date` are recomputed from `details`
 after apply and undo by the same rule extraction uses, and **cancelled legs still
 count**. *Spec:* a cancelled booking keeps its dates, so a cancelled leg does
-too; without them the calendar's range query would not return the booking and the
-struck-through bar could not be drawn.
+too, and the calendar draws the booking as it does today.
 
 ## 4. Extraction
 
@@ -99,7 +104,8 @@ struck-through bar could not be drawn.
 - "Give every segment a full date AND time" becomes "…whenever the email states
   them", so it does not contradict the follow-up rule.
 - `departureLocal`, `pickup.local` and `checkIn.local` become `| null` in the schema.
-- Sales offers: open, see §12.
+- An offer to buy something (a seat, a bag, a hotel) is not part of the booking:
+  leave it out.
 
 ### 4.2 Emails without dates
 
@@ -115,10 +121,19 @@ and would never reach the matcher. *Spec:*
   (`BookingMatcher::identifierSet` not empty) goes to a new list
   `ExtractionResult::$undated`, together with the issue it would have raised.
 - `applyExtraction` gets that list too. A **decisive** match makes a proposal like
-  any other. No match, or only a possible one, creates nothing: the issue counts as
-  dropped, exactly as today. `AppliedExtraction` returns those issues, and
-  `ExtractionResultHandler` works out `issueReasons`, the dropped count and the
-  notes from them plus the result's own.
+  any other. No match, or only a possible one, creates nothing. What the email then
+  counts as depends on the status the model gave:
+  - `cancelled` or `changed`: it is a follow-up that says too little to make a
+    booking. It is not an issue. With nothing else in the email, the message gets the
+    new status **`unmatched`**, shown as a rejected update (§6.5, §8.5), with a note
+    naming the reference that matched nothing. There is no booking, so there is no
+    row in `travelmanager_updates` either. (Martin, 2026-12-30: kept apart from No
+    booking, which is mostly marketing, because Retry can still turn it into an
+    update once the original has been read.)
+  - otherwise: a booking the app could not read. The issue counts as dropped, exactly
+    as today, so it still asks for attention.
+- `AppliedExtraction` returns those issues, and `ExtractionResultHandler` works out
+  `issueReasons`, the dropped count and the notes from them plus the result's own.
 
 Without dates only rule 1 of the matcher can fire, so the matcher does not change.
 
@@ -144,8 +159,8 @@ undo(BookingState $current, list<UpdateChange> $changes): ?BookingState  // null
 ```
 
 - `BookingState`: type, status, provider, reference, confirmation number, details.
-- `UpdatePlan`: `changes`, `info` (§5.6), `reason` (set when `changes` is empty)
-  and `token`, a hash of the changes.
+- `UpdatePlan`: `changes`, `replaced` (§5.7: shown, never written), `notes` (§5.6),
+  `reason` (set when `changes` is empty) and `token`, a hash of `changes`.
 - `UpdateChange`: `kind`, `path`, `before`, `after`. Kinds: `field`,
   `cancel_booking`, `cancel_leg`, `add_passenger`, `replace_legs`, `add_leg`.
   `path` addresses `details` as it is before this change set, e.g.
@@ -159,8 +174,8 @@ undo(BookingState $current, list<UpdateChange> $changes): ?BookingState  // null
 ### 5.1 Cancellation
 
 - `status: cancelled` proposes one change, `cancel_booking`, and nothing else from
-  that entry. If the entry lists fewer legs than the booking has, the card says so
-  ("The email mentions only 1 of 2 legs"), so a misread is noticed.
+  that entry. If the entry lists fewer legs than the booking has, `notes` says so
+  ("The email mentions only 1 of 2 legs"), so a misread can be traced.
 - If the email has several entries for the booking, a cancelled entry that lists
   legs means **those legs only**.
 - `cancelled: true` on a paired leg proposes `cancel_leg`. If that would leave no
@@ -268,13 +283,15 @@ name, or with the only passenger.
 ### 5.6 Reference numbers
 
 An identifier not in the booking's set fills whichever of the two fields is empty.
-If both are taken, it goes to `info` ("This email also gives ABC123") and is never
-written. The matcher makes that rare, since a second unshared identifier on both
-sides is only a possible duplicate.
+If both are taken, it is never written. The plan returns it in `notes` ("This email
+also gives ABC123"), which go to the message's notes when the proposal is made, not
+on the card. The matcher makes that rare, since a second unshared identifier on
+both sides is only a possible duplicate.
 
 ### 5.7 The latest sent email wins
 
-"Oldest" and "latest" always mean the email's sent date, not when it arrived.
+"Oldest" and "latest" always mean the email's sent date, not when it arrived. The
+email a booking was created from counts as applied.
 
 For each value, its **age** is the sent date of the email that last set it: the
 newest applied update whose `changes` cover that path, else the email that created
@@ -282,24 +299,32 @@ the booking (`bookings.source_message_id`), else unknown. `FieldAges` works this
 out by walking the applied updates back from the latest, moving leg positions
 across `replace_legs` and `add_leg`.
 
-A change is **withheld** when the email was sent before the age of the value it
-would replace. Equal dates and unknown ages withhold nothing. Specifically:
-- Filling an empty value and adding a passenger are never withheld (but see the
+A change is **replaced** when the email was sent before the age of the value it
+would change. It goes to `UpdatePlan::$replaced` with that age, is shown on the card
+struck through, and is never written. Equal dates and unknown ages replace nothing.
+Specifically:
+- Filling an empty value and adding a passenger are never replaced (but see the
   last point).
 - Cancelling compares with the age of the booking's status, or of the leg.
 - `replace_legs` compares with the newest age in the run.
-- `add_leg` is withheld only after a newer **applied** update changed the set of
+- `add_leg` is replaced only after a newer **applied** update changed the set of
   legs; otherwise an old confirmation would bring a replaced leg back.
 - *Spec:* on a cancelled booking, everything from an email sent before the
-  cancellation is withheld, additions too. A retiming of a flight that was then
+  cancellation is replaced, additions too. A retiming of a flight that was then
   cancelled is not a task.
 
-When no change is left, `reason` is `older` if anything was withheld, else
-`change_not_found` if the model said `changed`, else `nothing_new`.
+When `changes` is empty, `reason` is `replaced` if anything was, else `nothing_new`.
 
-Example: change A (sent 1 March, departure 11:00) and change B (sent 3 March,
-12:00) arrive as B, A. The card shows A first. If the user applies B first, A
-closes as "older than an applied update".
+Example: email A (sent 1 March: departure 11:00, seat 21A) and email B (sent
+3 March: departure 12:00). Either order of applying ends at 12:00 in 21A:
+- A then B: two ordinary updates.
+- B then A: A's card shows 11:00 struck through, "Replaced by the 3 March email",
+  and Apply changes only the seat. Had A said only 11:00, it would have closed
+  itself as "Rejected · Replaced by a newer email" when B was applied.
+
+**A follow-up read before the original** creates the booking, if it says enough
+(§4.2). The original then becomes an update that, being older, can only fill in what
+is missing.
 
 ## 6. Server flow — `Service/BookingUpdateService`
 
@@ -308,11 +333,13 @@ closes as "older than an applied update".
 - **Lock the booking first.** Each transaction below starts with a no-op update of
   the booking row, then reads it. That serialises two tabs, and a tab and the
   background job, on all three databases.
-- **Refresh at the end.** `refresh(userId, bookingId)` re-plans every `pending`
-  and `up_to_date` row of the booking and stores `state` and `reason`. It runs in
-  the same transaction after a proposal is created, applied, undone, rejected or
-  reviewed again, after `updateBookingFields`, and per booking after an import.
-  So applying one update can close another, and undoing it opens that one again.
+- **Refresh at the end.** `refresh(userId, bookingId)` re-plans every row of the
+  booking that is `pending`, or `rejected` with a `reason`. With changes left it is
+  `pending` and `reason` null; otherwise `rejected` with the plan's reason. A row
+  the **user** rejected (`reason` null) is never touched. It runs in the same
+  transaction after a proposal is created, applied, undone, rejected or reopened,
+  after `updateBookingFields`, and per booking after an import. So applying one
+  update can close another, and undoing it opens that one again.
 - **State changes are conditional** (`UPDATE … WHERE id AND user_id AND state =`),
   as `claimQueued` is. No row changed means someone else decided: 400.
 
@@ -321,9 +348,13 @@ closes as "older than an applied update".
 In its existing transaction:
 1. Delete this message's rows that are not `applied`. This is what makes a **Retry**
    replace a pending proposal, and ask again about a rejected one. An applied row
-   stays in History. A retry that fails deletes nothing.
+   stays. A retry that fails deletes nothing.
 2. Collect the decisive matches per booking, dated and undated together.
-3. Per booking, insert one row and refresh.
+3. Per booking, plan. If the reason is `nothing_new`, make **no row**: the email just
+   stays an "Existing booking". When the model said `changed`, or gave a leg that
+   pairs with nothing, the message's notes add "This email reports a change that the
+   app could not find." Otherwise insert one row and refresh, which closes it at
+   once when everything in it is replaced.
 
 A discarded or archived booking gets its proposal too; it is only not shown (§7).
 
@@ -338,29 +369,47 @@ can propose what a better extraction finds. That is intended.
 No backfill (D6). A Retry of an old follow-up is enough to turn it into a proposal,
 as it matches the existing booking; deleting the booking first is not needed.
 
-### 6.3 Apply, reject, review again, undo
+### 6.3 Apply, reject, reopen, undo
 
 - **Apply** (`token` required): re-plan. A different token means the user saw
   something else: 400. Otherwise write the new state of the booking and
   `updated_at`, set the row `applied` with `changes` and `decided_at`, refresh.
-  `id`, `trip_id`, `review_state`, `confirmed_at`, title and duplicate group stay.
-  Strings go through `ColumnText::fit`.
-- **Reject**: store the current plan in `changes`, set `rejected`.
-- **Review again** (from `rejected`): clear `changes` and `decided_at`; refresh
-  decides between `pending` and `up_to_date`.
+  `id`, `trip_id`, `review_state`, `confirmed_at`, title and duplicate group stay,
+  so a draft stays a draft. Strings go through `ColumnText::fit`.
+- **Reject**: set `rejected`, `reason` null, `decided_at`.
+- **Reopen** (what Restore in Messages calls), from `rejected` with `reason` null:
+  clear `decided_at`; refresh decides whether it is pending or has nothing left. A
+  row that closed itself is refused (400), as it would only close again; Undo of the
+  newer update is what opens it.
 - **Undo**: only the booking's latest `applied` row (`decided_at`, then `id`).
   `UpdatePlanner::undo` checks that each `after` is still what the booking holds; if
-  not (the reference was edited since, say) 400. Otherwise put every `before` back
-  and return the row to pending. *Spec:* it waits for a decision again, rather than
-  counting as rejected.
+  not (the reference was edited since, say) 400. Otherwise put every `before` back,
+  clear `changes` and return the row to pending. *Spec:* it waits for a decision
+  again, rather than counting as rejected.
 
-Apply and Undo need a live booking (not discarded or archived), else 400.
+All four need a live booking (draft or confirmed), else 400. Confirm, Archive and
+Discard on the booking never decide an update: a pending one is hidden while the
+booking is put away and is back after Restore.
 
 ### 6.4 Where rows are deleted
 
 `BookingService::purge` (that booking's rows, same transaction),
 `MaintenanceService::wipeUserData`, and a replace import. Discarding a message or a
 booking deletes nothing.
+
+### 6.5 A rejected update puts its email in Discarded
+
+This is **derived, never written** to `messages.discarded`, so undoing or reopening
+an update needs no second write. An email counts as discarded when
+
+- `messages.discarded` is true, or
+- its status is `related`, it has a `rejected` update and no `pending` or `applied`
+  one, or
+- its status is `unmatched`: a follow-up whose booking was not found (§4.2). A Retry
+  takes it out again by changing the status.
+
+An email about two bookings therefore stays until both updates are rejected. An
+email that also created a booking (`processed`) is never moved.
 
 ## 7. API
 
@@ -377,109 +426,175 @@ All OCS, `#[NoAdminRequired]`, scoped to the user, with OpenAPI annotations. New
 A refusal is a 400 with a sentence for the user, as Retry's is: `refusalMessage`
 shows the message of a 400 and nothing else.
 
-Existing endpoints:
-- `GET /api/bookings/{id}` gains `updates` (pending, by `sent_at` then `id`) and
-  `history` (applied and rejected, by `decided_at`, newest first). For a discarded
-  or archived booking `updates` is empty. Type `TravelManagerBookingUpdate`:
-  `{id, bookingId, state, reason, sentAt, decidedAt, message: {id, subject} | null,
-  changes, info, token, canUndo}`. Changes carry slugs and raw values; the client
-  words them.
-- `GET /api/bookings`: filter **`updates`**; rows gain **`hasPendingUpdate`**, in
-  `summaryQuery` like `has_possible_duplicate`: the booking is live and an EXISTS on
-  a `pending` row.
-- `GET /api/messages`: filter **`updates`** (an EXISTS on `pending`, `applied` or
-  `rejected`); rows gain **`updateState`**: `pending`, `applied`, `rejected`,
-  `up_to_date` or null, the first in that order when there are several. Read with
-  one query for the page's Message-IDs, not a subquery per row. A pending row on a
-  booking that is not live counts for neither the filter nor `updateState`.
-- `GET /api/messages/{id}` gains `updates`, the same type without a plan for
-  `up_to_date` rows.
-- `GET /api/summary` gains **`bookingsWithUpdates`**: live bookings with a pending
-  update.
+**Bookings**
+- `GET /api/bookings/{id}` gains `updates`: pending by `sent_at` then `id`, then the
+  decided ones by `sent_at`, newest first. For a discarded or archived booking the
+  pending ones are left out. Type `TravelManagerBookingUpdate`: `{id, bookingId,
+  state, reason, sentAt, decidedAt, message: {id, subject} | null, canUndo, plan:
+  {changes, replaced, token} | null}`, with `plan` only while pending. Changes carry
+  slugs and raw values; the client words them. A replaced change also has
+  `replacedAt`, the sent date of the email that set the current value.
+- The source message in the same response gains `sentAt`.
+- `GET /api/bookings`: rows gain **`hasPendingUpdate`**, in `summaryQuery` like
+  `has_possible_duplicate`: the booking is live and an EXISTS on a `pending` row.
+- Filters in `ListQuery::BOOKING_FILTERS`, each a server-side rule in
+  `BookingMapper::applyFilters`:
+
+  | Filter | Rule |
+  |---|---|
+  | `review` | live, and a draft, or `hasPossibleDuplicate`, or `hasPendingUpdate` |
+  | `settled` | confirmed, and neither of those two |
+  | `put_away` | archived or discarded |
+
+  With `all` these are the four chips; every booking is in exactly one of the three.
+  `visible` stays for the calendar. `draft`, `confirmed`, `discarded`, `archived`
+  and `duplicates` go once nothing uses them.
+
+**Messages**
+- Filters, each email in exactly one: `waiting` (queued, processing), `attention`
+  (failed, dropped), **`bookings`** (processed, related), `no_booking`, `discarded`.
+  All but `waiting` and `discarded` leave out discarded emails, by the rule of §6.5.
+  The single-status filters no chip uses any more go.
+- Rows gain **`updateState`** for `related` emails: the first of `pending`,
+  `applied`, `rejected` that it has, else null. A pending update on a booking that is
+  put away gives null. Read with one query for the page's Message-IDs, not a
+  subquery per row. Rows also gain **`canRestore`**: the flag is set, or it has an
+  update the user rejected on a live booking.
+- `GET /api/messages/{id}` gains `updates`, the same type without a plan.
+
+**Summary**
+- `GET /api/summary`: **`bookingsToReview`** (the `review` count) replaces
+  `draftBookings` and `possibleDuplicates`. `messagesNeedingAttention` is unchanged.
 
 `GET` never writes. If a planner change after an app upgrade leaves a `pending` row
 with nothing in it, the detail endpoint leaves it out; the next write corrects it.
 
 ## 8. Frontend
 
-Follow the mocks ("Apply follow-up emails: mocks"). Amber means "this wants
-something from you", with `--color-warning-text`, never `--color-warning`, for
-text and icons.
+Follow the mocks ("Apply follow-up emails: mocks"). Only existing styles. Amber
+(`tm-badge-warning`, `--color-warning-text`) is for a pending update only; every
+other new lozenge is a grey `tm-badge`. The icon is **`EmailEditOutline`**, not
+`Update`, whose circular arrow reads as Refresh.
 
-### 8.1 Booking sidebar
+### 8.1 Booking sidebar: the card
 
-New `UpdateCard.vue`, first in the panel above the fields:
-- Heading **Proposed update**, then From "subject" (a link, `openLinked`) and date.
-- A table Field / Now / Proposed, one row per change, old value struck through,
-  "none" when empty. Leg fields are grouped under the leg's `segmentLabel`.
-- Hint: "Fields this email doesn't mention stay as they are."
-- **Apply update** (primary) and **Reject**.
+New `UpdateCard.vue`, first in the panel above the fields, only while an update is
+pending. It is a **neutral box**, after Mail's invitation box (`Imip.vue`): 2px
+border in the normal border colour, large radius, no fill. Not an `NcNoteCard`.
 
-Variants:
-- `cancel_booking`: "This email says the booking was cancelled." and the status
-  row; button **Mark as cancelled**.
-- `cancel_leg`: a row per leg, Scheduled → Cancelled or No change, and "Only the
-  return leg is cancelled, so the booking stays active", naming the leg.
-- Only `add_passenger`: the existing passengers muted, the added one marked New;
-  button **Add passenger**.
-- `replace_legs`: old legs struck through, new ones bold, others as they are.
-- Several pending: "1 of 2" with a next button, oldest first, and a hint naming the
-  next email's date and any field both change.
+From top to bottom:
+1. Icon and heading **Proposed update**.
+2. "From “subject”, received {date}." The subject is a link (`openLinked`).
+3. A table **Field / Now / Proposed**, one row per change.
+4. "Fields this email doesn’t mention stay as they are." Always this line.
+5. **Apply update** (primary), then **Reject** (error variant, as Discard).
 
-**History**, after Related and before Actions: applied and rejected updates with a
-lozenge, a short text from `changes`, the email and the date. **Undo** where
-`canUndo`.
+The table is the same for every kind of change. No sentences, no special buttons.
+The old value is struck through and muted, the new one bold. Now is "—" when the
+value is new.
+
+| Change | Field | Now | Proposed |
+|---|---|---|---|
+| field | Seat | 14C | 21A |
+| `cancel_booking` | Status | Confirmed | Cancelled |
+| `cancel_leg` | KLM KL 1235 status | Scheduled | Cancelled |
+| `add_passenger` | Passengers | — | the passenger, worded as in the fields below |
+| `add_leg` | Flight (new leg) | — | SAS SK 345 Copenhagen → Brussels, 2027-03-14 09:15 – 10:40 |
+| replaced (§5.7) | Arrival | 14:30, plain | 13:20 struck through, below it in small grey "Replaced by the {date} email" |
+
+- `replace_legs`: the old and new legs are paired in order and shown as field rows,
+  only the fields that differ. New legs beyond that are "Flight (new leg)" rows; old
+  ones beyond it are "Flight (removed leg)" with "—" as Proposed. Train and bus use
+  their own word.
+- *Spec:* rows follow the order of the fields below the card. In a booking with
+  several legs a leg row names its leg ("KLM KL 1235 departure"), unless a Flight row
+  for that leg stands right above it.
+- When the panel is narrower than about 420px (a container query), the field name
+  sits on its own small grey line above Now and Proposed side by side. It stays a
+  real table for screen readers.
+
+**Several pending:** "‹ 1 of 2 ›" on the heading line, which never wraps; an arrow at
+the end is disabled. Oldest first. The card opens on the oldest, or on the update of
+the email you came from: `navigate` puts that message's id in `history.state` next
+to `fromLabel`, so it survives Back.
 
 The buttons use the panel's `acting` guard, disabled from the click until the
-request returns. On a refusal, show the message and `reload()`. Undo's toast says the
-update is waiting for review again.
+request returns. On a refusal, show the message and `reload()`. The booking's own
+**Actions** are unchanged and independent of the card.
+
+### 8.2 Booking sidebar: Related and fields
+
+There is no History section. In **Related**, after the Trip row (one line, as today):
+- "Source email" is renamed **Message**.
+- Each update adds a row with an **Update** lozenge, amber while pending, else grey,
+  in the order the API gives.
+- Email rows have two lines: the subject, cut with an ellipsis, then in small grey
+  the sent date in the user's locale and the state: "Pending", "Applied", "Rejected",
+  "Rejected · Replaced by a newer email", "Rejected · Nothing new". The Message row
+  has only the date.
+- A row opens the email in Messages, as today. **Undo** stands beside the row where
+  `canUndo`. Its toast says the update is waiting for you again.
 
 `BookingDetails.vue` strikes a cancelled leg through and labels it Cancelled.
 `flightSegmentFields` shows `seats` through `seatLines` when there are any.
 
-### 8.2 Lists, calendar, navigation
+### 8.3 Bookings list and navigation
 
-- **Bookings**: an update icon (`Update`) beside the title next to the duplicate
-  icon, titled "Has an update to review"; chip **Updates to review** with the count
-  from the summary, after Drafts. `passesReviewFilter` takes the new filter.
-- **Calendar**: `CalendarItem` gains `update` and `cancelled`. A bar with a pending
-  update gets the update icon and an amber outline; a draft keeps its dashes, in
-  amber. Its `aria-label` says "update to review". Summary button
-  "{n} update(s) to review", counting bookings and opening the first
-  (`firstUpdate`, over the shared `earliest`). The bar of a cancelled booking, or of
-  a cancelled leg, is muted and struck through with a Cancelled lozenge, and named
-  so in its `aria-label`. Below 640px the lozenge goes, the rest stays. Nothing
-  moves or changes until an update is applied.
-- **Navigation**: the Bookings counter is `draftBookings + bookingsWithUpdates`. A
-  draft with an update counts twice, as it is two things to do. Label: "3 drafts and
-  2 updates to review, of 48 bookings", leaving out a part that is zero.
-- **Messages list**: a second lozenge after the status: **Update pending** (amber),
-  **Applied**, **Rejected**. For `up_to_date` on a `related` row, plain text
-  "Nothing new". New chip **Updates** after Related. `passesMessageFilter` follows.
-- **Trips**: no change.
+- Chips: **All · To review · Confirmed · Archived & discarded** (`all`, `review`,
+  `settled`, `put_away`), in place of today's six. The type chips stay.
+  `passesReviewFilter` follows, and takes `hasPendingUpdate` too.
+- The update icon beside the title, next to the duplicate icon and built like it, in
+  the warning colour, titled "Update to review".
+- The Bookings counter is `bookingsToReview`, the same number as the chip lists, so a
+  draft with an update counts once. Tooltip: "{n} bookings to review, of {total}".
 
-### 8.3 Message sidebar and notices
+### 8.4 Calendar
 
-Under "Relates to", an **Update** box per proposal:
+- **The bars look exactly as they do today**, cancelled bookings and legs included.
+  Only a bar's tooltip and `aria-label` (`description`) gain "Update pending" after
+  the review state: "KL1234 AMS–LIS · Flight · Confirmed · Update pending ·
+  2027-01-03". `CalendarItem` gains `update`, from the row's `hasPendingUpdate`.
+- The month summary gains a button "{n} update(s)", counting bookings and opening the
+  earliest (`firstUpdate`, over the shared `earliest`), after the drafts button.
+- The drafts button drops "to review": "{n} draft(s)".
 
-| State | Text | Action |
-|---|---|---|
-| pending | This email proposes cancelling the booking / N changes. It is waiting for you. | Review in booking |
-| applied | Applied on 21 Dec. | Open booking |
-| rejected | Rejected on 21 Dec. | Review again (reopens it, then opens the booking) |
-| `nothing_new` | Nothing new: this email repeats what the booking already says. | Open booking |
-| `older` | Older than an update you already have. | Open booking |
-| `change_not_found` | This email reports a change that the app could not find. Open it and check. | Open booking |
-| pending, booking put away | Kept: the booking is discarded or archived. Restore it to review the update. | Open booking |
+### 8.5 Messages list
 
-`older` can also be against the email that created the booking, hence the wording.
+- Chips: **All · Waiting · Problems · Bookings · No booking · Discarded**.
+- Status labels: `processed` becomes **New booking**, `dropped` becomes **Invalid**.
+- For a `related` email with an `updateState`, one lozenge replaces "Existing
+  booking": **Update pending** (amber), **Update applied**, **Update rejected**. The
+  sidebar's Status field still says Existing booking.
+- An `unmatched` email also shows **Update rejected** in the list, muted and under
+  Discarded like the others. The sidebar's Status field says "Update rejected ·
+  Booking not found", since there is no "Relates to" row to carry the reason. It has
+  **Retry**, which helps once the original has been read, and no Discard or Restore.
+- **Discard** is offered on Problems and on No booking emails. New pure
+  `isDiscardable` (failed, dropped, no_booking) for the button; `unresolved` keeps
+  deciding the amber. `isDiscarded` is the rule of §6.5 on `discarded`, `status` and
+  `updateState`, and drives the muted row, the Discarded lozenge and
+  `passesMessageFilter`. The first lozenge still shows where the email came from.
+- **Restore** shows on a discarded row where `canRestore`. It clears the flag if set,
+  and reopens each update the user rejected. That is the way back from Reject; there
+  is no "Review again" button. *Spec:* a row whose update closed itself has no
+  Restore, because there is nothing left to review.
+- The Messages counter keeps counting Problems.
 
-`outcomeNotice` for `related` says "This email is about a booking you already have."
-followed by the outcome above. With no proposal (stored before this version):
-"Retry it to check for an update."
+### 8.6 Message sidebar, notices, trips
+
+- A "Relates to" row gets a second, grey line with the update's state: "Update
+  pending", "Update applied · {decided date}", "Update rejected", "Update rejected ·
+  Replaced by a newer email" (or "· Nothing new"). No line when there is no update.
+  The row opens the booking, on that email's update. There is no Update box here.
+- `outcomeNotice` for `unmatched`: "This email changes a booking the app does not
+  have. If the original email is read later, retry this one."
+- `outcomeNotice` for `related` says only "This email is about a booking you already
+  have." The discarded notice drops "so it no longer counts as needing attention",
+  as a No booking email never did.
+- Trips do not change.
 
 Wording stays in `labels.ts`; choosing which text applies goes in a pure
-**`src/updates.ts`**: change rows, history text, next-update hint.
+**`src/updates.ts`**: the table rows, the state line, which update to open on.
 
 ## 9. Backup format 3
 
@@ -491,9 +606,10 @@ Validate on parse: known `state` and `reason`, `extracted` and `changes` are lis
 within `DETAILS_BYTES`, dates valid, `MAX_ROWS`.
 
 Import a row only when its booking is **inserted** by this import. When an existing
-booking wins, its own history wins too: the file's old values may not fit it, and
+booking wins, its own updates win too: the file's old values may not fit it, and
 Undo would restore the wrong thing. The skipped rows are counted in the report. Then
 refresh each inserted booking. A segment's `cancelled` flag travels in `details`.
+`BackupFormat::MESSAGE_STATUSES` gains `unmatched`.
 
 ## 10. Code and docs to change
 
@@ -502,7 +618,8 @@ New: migration, `Db/BookingUpdate`, `Db/BookingUpdateMapper`,
 `Service/BookingUpdateService`, `Controller/UpdateController`, `src/updates.ts`,
 `src/UpdateCard.vue`.
 
-Changed: `ExtractionService`, `ExtractionResultHandler`, `BookingService`,
+Changed: `ProcessedMessage` (status `unmatched`), `ExtractionService`,
+`ExtractionResultHandler`, `BookingService`,
 `BookingMapper`, `ProcessedMessageMapper`, `ListQuery`, the summary DTOs,
 `ResponseDefinitions`, the three controllers, `MaintenanceService`,
 `BackupFormat`/`BackupService`/`BackupImportPlanner`, and the frontend files in §8.
@@ -514,13 +631,16 @@ Docs, in the same change:
   >   which only the user applies** (`UpdatePlanner`). Missing means unknown, legs
   >   not mentioned stay, passengers are only added.
 - `docs/architecture.md`: the new table; `status` is set from the email that created
-  the booking, and later only by an update the user applies.
-- `.claude/rules/extraction.md` (undated entries, `cancelled`), `calendar.md` (the
-  update cue and cancelled bars), `navigation.md` (the counter and the message ↔
-  update ↔ booking trail), `frontend.md` (the new files).
-- `CHANGELOG.md`; `docs/backlog.md`: move the next step on.
-- `docs/decisions.md` has the entry already, "A later email proposes an update".
-  Amend it with what the code teaches.
+  the booking, and later only by an update the user applies; the "Possible
+  duplicates" chip is now To review.
+- `.claude/rules/`: `extraction.md` (undated entries, `cancelled`), `calendar.md`
+  (tooltip, updates button), `grid.md` (the chips and the discarded rule),
+  `navigation.md` (the counter, `history.state`), `frontend.md` (the new files).
+- `CHANGELOG.md`, including the renamed labels and chips; `docs/backlog.md`: move the
+  next step on.
+- `docs/decisions.md` has the entries already, marked "not built yet": "A later email
+  proposes an update", "The lists' chips are what you have to do", and notes in the
+  passages they change. Remove the marks and amend with what the code teaches.
 
 ## 11. Tests
 
@@ -551,8 +671,10 @@ Both: reference K7QX2M; OSLO GARDERMOEN → NICE COTE D'AZUR, XY1001, 10 Apr 202
   - reroute: §5.3's example arriving a day later: one block, return untouched. Also
     outward and return both rerouted; two legs into one; two journeys with the same
     ends, nearest departure; first new leg keeping the old flight number;
-  - out of order: §5.7's A and B, applied in both orders, and an old confirmation
-    after an applied reroute; a retiming sent before an applied cancellation;
+  - out of order: §5.7's A and B in both orders end in the same booking, and A's
+    replaced time carries B's date; an A with nothing else closes; an original after
+    the follow-up only fills in; an old confirmation after an applied reroute; a
+    retiming sent before an applied cancellation;
   - one leg of two retimed; one leg cancelled; every leg cancelled; whole
     cancellation without dates; seat email with a flight number only;
   - fields left out remove nothing: every field of every type absent in turn;
@@ -563,41 +685,46 @@ Both: reference K7QX2M; OSLO GARDERMOEN → NICE COTE D'AZUR, XY1001, 10 Apr 202
   - malformed details of every kind never throw.
 - `ExtractionServiceTest`: undated with and without an identifier; `followUpDetails`
   keeps undated legs while `details` does not; `cancelled` normalised.
-- `BookingServiceTest`, `BookingUpdateServiceTest`: one row per booking; retry
-  against pending, rejected and applied; undated with no match counts as dropped;
-  wrong token; double apply; undo only the latest; refresh closes and reopens;
-  purge, wipe; user isolation.
-- `tests/integration/Db`: `hasPendingUpdate`, both `updates` filters, the counts,
-  with a discarded booking and a second user, on all three databases.
+- `BookingServiceTest`, `BookingUpdateServiceTest`: one row per booking, none when
+  nothing is new; retry against pending, rejected and applied; undated with no match
+  is `unmatched` for a follow-up and Invalid otherwise, and a retry after the
+  original was read proposes the update; wrong token; double apply; a
+  draft stays a draft; undo only the latest; refresh closes and reopens, but never
+  reopens what the user rejected; reopening a self-closed row refused; purge, wipe;
+  user isolation.
+- `tests/integration/Db`, on all three databases, with a second user:
+  - bookings: `hasPendingUpdate`; `review`, `settled` and `put_away` are disjoint and
+    add up to `all`; a draft with an update and a duplicate counts once;
+  - messages: the five buckets are disjoint and add up to `all`; a rejected update
+    moves its email to `discarded`, one of two does not, a `processed` email never;
+    `unmatched` is only in `discarded`.
 - `BackupServiceTest`: `testAnExportCoversEveryColumn` covers the table; round trip
   with ids remapped; versions 1 and 2; rows for existing bookings skipped.
-- Frontend: `updates.spec.ts`, and the filter, notice, bar and `firstUpdate` cases.
+- Frontend: `updates.spec.ts` (rows for each kind in §8.1, state lines, which update
+  opens), and the filter, `isDiscarded`, label, bar description, `monthSummary` and
+  `firstUpdate` cases. Client and server filter rules use the same cases.
 
 There is no real cancellation or change email to test the prompt against yet. The
 first one that arrives should be anonymised and added.
 
-## 12. Open
+## 12. Settled last (Martin, 2026-12-30)
 
-1. **Sales offers.** Suggested in the definition, not accepted yet: a prompt rule
-   that an offer to buy something (a seat, a bag) is not part of the booking, so
-   "add baggage" never proposes baggage. Recommended: **add it.** Without it such
-   emails can produce a wrong proposal, which the user can reject.
-2. **Trip dates.** Should the card say when an update moves the booking outside its
-   trip's dates? Recommended: **not in this version.** The dates shown for a trip
-   are derived from its bookings, so they follow.
-
-Both are to be settled before this spec comes off hold. Neither affects the data
-model.
+1. **Sales offers** are left out by the prompt (§4.1). Without that rule an offer to
+   add baggage could produce a wrong proposal.
+2. **Trip dates:** the card does not say when an update moves the booking outside its
+   trip's dates. The dates shown for a trip are derived from its bookings, so they
+   follow.
 
 ## 13. Order of work
 
-1. `UpdatePlanner`, `FieldAges` and tests. No behaviour changes yet.
-2. Migration, entity, mapper; cleanup in purge and wipe; backup format 3.
-3. Extraction: undated entries, `cancelled`, prompt.
-4. `BookingUpdateService`, creation in `applyExtraction`, `UpdateController`.
-5. Read side: filters, flags, summary, detail endpoints, OpenAPI.
-6. Booking sidebar: card and History.
-7. Lists, calendar, navigation, message sidebar.
-8. Docs (§10).
-
-Ship 2 to 6 together: once emails make proposals, the user needs a place to act.
+1. The parts that stand on their own: chips and buckets, status labels, "Message",
+   the drafts button, Discard on No booking, the To review counter. Here `review` is
+   drafts and possible duplicates.
+2. `UpdatePlanner`, `FieldAges` and tests. No behaviour changes yet.
+3. Migration, entity, mapper; cleanup in purge and wipe; backup format 3.
+4. Extraction: undated entries, `cancelled`, prompt.
+5. `BookingUpdateService`, creation in `applyExtraction`, `UpdateController`.
+6. Read side: pending updates in the filters and summary, detail endpoints, OpenAPI.
+7. Booking sidebar: card and Related.
+8. Lists, calendar, message sidebar, Restore.
+9. Docs (§10).

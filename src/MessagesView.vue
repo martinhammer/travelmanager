@@ -17,6 +17,7 @@ import {
 	type MessageSort,
 	MESSAGE_COLUMNS,
 	hasDetails,
+	isDiscardable,
 	messageDetails,
 	messageNotices,
 	readAttachments,
@@ -165,14 +166,10 @@ const onSortColumn = (column: MessageSort): void => {
 
 const filters: { key: string, label: string }[] = [
 	{ key: 'all', label: t('travelmanager', 'All') },
-	{ key: 'attention', label: t('travelmanager', 'Needs attention') },
-	{ key: 'processed', label: t('travelmanager', 'Extracted') },
-	{ key: 'related', label: t('travelmanager', 'Related') },
-	{ key: 'no_booking', label: t('travelmanager', 'No booking') },
 	{ key: 'waiting', label: t('travelmanager', 'Waiting') },
-	// Last, and outside the status run above it: these rows keep whatever status
-	// they had. The chip is how you find one again, so that discarding is
-	// undoable rather than a one-way trip.
+	{ key: 'attention', label: t('travelmanager', 'Problems') },
+	{ key: 'bookings', label: t('travelmanager', 'Bookings') },
+	{ key: 'no_booking', label: t('travelmanager', 'No booking') },
 	{ key: 'discarded', label: t('travelmanager', 'Discarded') },
 ]
 
@@ -249,12 +246,11 @@ const onRetry = (id: number) => whileInFlight(id, async () => {
 const onDiscard = (id: number, discarded: boolean) => whileInFlight(id, async () => {
 	try {
 		await discardMessage(id, discarded)
-		// Names where it went, because the row does not move: with the default
-		// "All" filter it stays exactly where it was, only quieter, and a toast
-		// that said merely "Discarded" would leave the user looking for it.
+		// Names where it went: under All the row stays put, only quieter, and
+		// under any other filter it leaves the list.
 		showSuccess(discarded
-			? t('travelmanager', 'Discarded — it no longer counts as needing attention, and stays under the Discarded filter')
-			: t('travelmanager', 'This message counts as needing attention again'))
+			? t('travelmanager', 'Message discarded. You can find it under the Discarded filter')
+			: t('travelmanager', 'Message restored'))
 		await reload()
 	} catch (e) {
 		showError(t('travelmanager', 'Could not update this message'))
@@ -423,17 +419,10 @@ const isMobile = useIsMobile()
 								@click="onRetry(item.id)">
 								{{ t('travelmanager', 'Retry extraction') }}
 							</NcButton>
-							<!-- The other answer to a failure, for the rows a retry cannot
-							     fix: an email genuinely about travel that carries nothing a
-							     booking needs will be refused again however often it is
-							     re-run. Discard/Restore rather than a word of its own — a
-							     booking already uses both for the same idea, and discarding
-							     is soft there too. Offered only where it does something — a
-							     row that never asked for attention has nothing to discard —
-							     but it must stay offered *after* the click, or the control
-							     that undoes the action would vanish with the action. Hence
-							     `unresolved`, which is about the status alone. -->
-							<NcButton v-if="unresolved(item)"
+							<!-- For the rows a retry cannot fix, and to clear away what was
+							     never a booking. Discard/Restore, as on a booking. Restore
+							     follows the flag, so whatever was discarded can come back. -->
+							<NcButton v-if="isDiscardable(item) || item.discarded"
 								variant="secondary"
 								:disabled="inFlight.has(item.id)"
 								@click="onDiscard(item.id, !item.discarded)">

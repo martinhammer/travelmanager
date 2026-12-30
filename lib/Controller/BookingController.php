@@ -42,7 +42,7 @@ class BookingController extends OCSController {
 	/**
 	 * List the current user's bookings, one page at a time
 	 *
-	 * @param string|null $filter Which bookings: all (default), draft, confirmed, discarded, archived, visible (neither discarded nor archived) or duplicates (those that may be the same as another)
+	 * @param string|null $filter Which bookings: all (default), or one of three that share them out: review (drafts and possible duplicates), settled (confirmed, with nothing to review), put_away (archived or discarded); or visible (all but put_away)
 	 * @param string|null $type Only bookings of this type, or all
 	 * @param string|null $trip Only bookings of this trip id, none for bookings without a trip, or link:<id> for the trip's bookings plus the confirmed ones without a trip
 	 * @param string|null $sort Order by travel (default), added, title, trip, type, provider, reference or reviewState

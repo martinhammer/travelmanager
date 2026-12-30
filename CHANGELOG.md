@@ -24,6 +24,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Bookings has four filters: All, To review, Confirmed, Archived & discarded. To
+  review holds the drafts and the possible duplicates, and the number beside
+  Bookings in the navigation now counts both.
+- Messages has six: All, Waiting, Problems, Bookings, No booking, Discarded. A
+  discarded message is listed under All and Discarded only.
+- An email with no booking in it can be discarded.
+- Message statuses are reworded: "Bookings extracted" is now "New booking", and
+  "Rejected" is "Invalid". A booking's "Source email" is now "Message".
+- API: the `filter` values of `GET /api/bookings` are now `all`, `review`, `settled`,
+  `put_away` and `visible`, and those of `GET /api/messages` `all`, `waiting`,
+  `attention`, `bookings`, `no_booking` and `discarded`. In `GET /api/summary`,
+  `bookingsToReview` replaces `draftBookings` and `possibleDuplicates`.
 - The check interval setting now works (5 minutes to one day). Before, every mailbox
   was read every 15 minutes whatever it said.
 - Mail already processed is no longer downloaded again on every read.

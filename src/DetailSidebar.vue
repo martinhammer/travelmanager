@@ -337,7 +337,7 @@ const reviewVariant = (target: ReviewState): 'primary' | 'secondary' | 'error' =
 						</NcButton>
 					</li>
 					<li v-if="bookingMessage !== null" :class="$style.linkRow">
-						<span class="tm-badge">{{ t('travelmanager', 'Source email') }}</span>
+						<span class="tm-badge">{{ t('travelmanager', 'Message') }}</span>
 						<NcButton :class="$style.link" variant="tertiary" @click="follow('message', bookingMessage.id)">
 							{{ bookingMessage.subject || bookingMessage.messageId }}
 						</NcButton>

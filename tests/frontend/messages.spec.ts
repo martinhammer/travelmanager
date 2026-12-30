@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { BookingSummary, Message, MessageAttachment, MessageSummary } from '../../src/api'
 import {
 	hasDetails,
+	isDiscardable,
 	messageDetails,
 	messageNotices,
 	messageStatusLabel,
@@ -39,13 +40,21 @@ const message = (overrides: Partial<Message & MessageSummary> = {}): Message & M
 })
 
 describe('unresolved', () => {
-	it('stays true after a discard, so the undo control survives the action', () => {
+	it('is about the status alone, whatever the user decided', () => {
 		expect(unresolved(message({ status: 'dropped', discarded: true }))).toBe(true)
 	})
 
 	it('is false for a row that never asked for anything', () => {
 		expect(unresolved(message({ status: 'processed' }))).toBe(false)
 		expect(unresolved(message({ status: 'no_booking' }))).toBe(false)
+	})
+})
+
+describe('isDiscardable', () => {
+	it('covers every email that made no booking and concerns none', () => {
+		const offered = ['queued', 'processing', 'processed', 'related', 'failed', 'dropped', 'no_booking']
+			.filter((status) => isDiscardable(message({ status })))
+		expect(offered).toEqual(['failed', 'dropped', 'no_booking'])
 	})
 })
 
@@ -278,13 +287,24 @@ describe('attachment notices', () => {
 
 describe('passesMessageFilter', () => {
 	const passing = (overrides: Partial<Message>): string[] =>
-		['all', 'attention', 'waiting', 'discarded', 'failed', 'related']
+		['all', 'waiting', 'attention', 'bookings', 'no_booking', 'discarded']
 			.filter((filter) => passesMessageFilter(filter, message(overrides)))
 
 	it('agrees with the server on every chip', () => {
-		expect(passing({ status: 'failed' })).toEqual(['all', 'attention', 'failed'])
-		expect(passing({ status: 'failed', discarded: true })).toEqual(['all', 'discarded', 'failed'])
 		expect(passing({ status: 'queued' })).toEqual(['all', 'waiting'])
-		expect(passing({ status: 'related' })).toEqual(['all', 'related'])
+		expect(passing({ status: 'processing' })).toEqual(['all', 'waiting'])
+		expect(passing({ status: 'failed' })).toEqual(['all', 'attention'])
+		expect(passing({ status: 'dropped' })).toEqual(['all', 'attention'])
+		expect(passing({ status: 'processed' })).toEqual(['all', 'bookings'])
+		expect(passing({ status: 'related' })).toEqual(['all', 'bookings'])
+		expect(passing({ status: 'no_booking' })).toEqual(['all', 'no_booking'])
+	})
+
+	it('moves a discarded message out of its own chip', () => {
+		for (const status of ['failed', 'dropped', 'processed', 'related', 'no_booking']) {
+			expect(passing({ status, discarded: true })).toEqual(['all', 'discarded'])
+		}
+		// On its way to the model again, so it is not settled yet.
+		expect(passing({ status: 'queued', discarded: true })).toEqual(['all', 'waiting'])
 	})
 })

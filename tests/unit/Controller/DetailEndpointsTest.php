@@ -96,13 +96,13 @@ final class DetailEndpointsTest extends TestCase {
 
 	public function testTheOldFilterNamesStillWork(): void {
 		$this->bookingMapper->expects(self::once())->method('findPage')
-			->with('alice', self::callback(static fn ($query): bool => $query->filter === 'draft'))
+			->with('alice', self::callback(static fn ($query): bool => $query->filter === 'review'))
 			->willReturn([]);
 		$this->messageMapper->expects(self::once())->method('findPage')
-			->with('alice', self::callback(static fn ($query): bool => $query->filter === 'failed'))
+			->with('alice', self::callback(static fn ($query): bool => $query->filter === 'attention'))
 			->willReturn([]);
-		$this->bookings->index(reviewState: 'draft');
-		$this->messages->index(status: 'failed');
+		$this->bookings->index(reviewState: 'review');
+		$this->messages->index(status: 'attention');
 	}
 
 	public function testAnUnknownFilterIsABadRequest(): void {

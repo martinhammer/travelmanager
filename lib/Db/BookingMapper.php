@@ -404,11 +404,20 @@ class BookingMapper extends QBMapper {
 			case 'visible':
 				$qb->andWhere($this->isLive($qb, 'b'));
 				break;
-			case 'duplicates':
-				$qb->andWhere($this->hasPossibleDuplicate($qb));
+			case 'put_away':
+				$qb->andWhere('NOT (' . $this->isLive($qb, 'b') . ')');
 				break;
-			default:
-				$qb->andWhere($qb->expr()->eq('b.review_state', $qb->createNamedParameter($query->filter)));
+			case 'review':
+				// Both halves are true of live bookings only.
+				$qb->andWhere($qb->expr()->orX(
+					$qb->expr()->eq('b.review_state', $qb->createNamedParameter(Booking::REVIEW_DRAFT)),
+					$this->hasPossibleDuplicate($qb),
+				));
+				break;
+			case 'settled':
+				$qb->andWhere($qb->expr()->eq('b.review_state', $qb->createNamedParameter(Booking::REVIEW_CONFIRMED)))
+					->andWhere('NOT ' . $this->hasPossibleDuplicate($qb));
+				break;
 		}
 
 		if ($query->type !== null) {

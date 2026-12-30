@@ -48,7 +48,7 @@ class MessageController extends OCSController {
 	/**
 	 * List the messages ingested for the current user, one page at a time
 	 *
-	 * @param string|null $filter Which messages: all (default), attention (failed or dropped, not discarded), waiting (queued or processing), discarded, or one status: queued, processing, processed, failed, no_booking, dropped, related
+	 * @param string|null $filter Which messages: all (default), or one of five that share them out: waiting (queued or processing), attention (failed or dropped), bookings (processed or related), no_booking, discarded
 	 * @param string|null $sort Order by received (default), processed, attempts, subject, sender or status
 	 * @param string|null $direction asc or desc; dates and attempts default to desc, the rest to asc
 	 * @param int $offset How many messages to skip
@@ -185,7 +185,7 @@ class MessageController extends OCSController {
 	}
 
 	/**
-	 * Discard a message, so it stops counting as needing attention
+	 * Discard a message, so it is listed as discarded and no longer asks for attention
 	 *
 	 * For the rows a retry cannot help: an email that is genuinely about travel
 	 * but carries nothing a booking needs will be refused again however often it
@@ -210,7 +210,7 @@ class MessageController extends OCSController {
 	}
 
 	/**
-	 * Restore a discarded message, so it counts as needing attention again
+	 * Restore a discarded message to where it was listed before
 	 *
 	 * @param int $id Id of the message
 	 * @return DataResponse<Http::STATUS_OK, TravelManagerMessage, array{}>

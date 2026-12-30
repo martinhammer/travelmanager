@@ -95,14 +95,10 @@ const onSortColumn = (column: BookingSort): void => {
 
 const filters: { key: string, label: string }[] = [
 	{ key: 'all', label: t('travelmanager', 'All') },
-	{ key: 'draft', label: t('travelmanager', 'Drafts') },
-	{ key: 'confirmed', label: t('travelmanager', 'Confirmed') },
-	{ key: 'archived', label: t('travelmanager', 'Archived') },
-	{ key: 'discarded', label: t('travelmanager', 'Discarded') },
-	// Not a review state, and in the same chip row anyway: the chips answer one
-	// question — which bookings am I looking at — and "the ones I still have to
-	// settle" is the answer people want right after "the drafts".
-	{ key: 'duplicates', label: t('travelmanager', 'Possible duplicates') },
+	// One queue for everything that asks for you; each row says why it is there.
+	{ key: 'review', label: t('travelmanager', 'To review') },
+	{ key: 'settled', label: t('travelmanager', 'Confirmed') },
+	{ key: 'put_away', label: t('travelmanager', 'Archived & discarded') },
 ]
 
 // On a phone the navigation is a closed drawer, so Refresh moves here.

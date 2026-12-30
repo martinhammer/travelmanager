@@ -3,16 +3,16 @@ import type { SortColumn } from './grid'
 
 /**
  * Human labels for the ingestion ledger's statuses. The wording matters here:
- * "no booking found" and "all bookings rejected" both produced nothing, but
+ * "No booking" and "Invalid" both produced nothing, but
  * only the second is the app's fault and worth retrying.
  */
 const STATUS_LABELS: Record<string, string> = {
 	queued: 'Queued',
 	processing: 'Submitted',
-	processed: 'Bookings extracted',
+	processed: 'New booking',
 	no_booking: 'No booking',
 	related: 'Existing booking',
-	dropped: 'Rejected',
+	dropped: 'Invalid',
 	failed: 'Failed',
 }
 
@@ -46,16 +46,24 @@ export const retryable = (message: MessageSummary): boolean =>
  */
 const ATTENTION_STATUSES = ['failed', 'dropped']
 
+/** Statuses of an email that made a booking or is about one. */
+const BOOKING_STATUSES = ['processed', 'related']
+
 /**
  * Whether this row is one the app could not extract a booking from — regardless
- * of whether the user has since discarded it. This is what decides that a
- * Discard button is worth offering at all, and it has to stay true *after* the
- * button is pressed, or the control that undoes the action would disappear along
- * with the action.
+ * of whether the user has since discarded it. Together with that it decides the
+ * amber.
  * @param message the ledger row
  */
 export const unresolved = (message: MessageSummary): boolean =>
 	ATTENTION_STATUSES.includes(message.status)
+
+/**
+ * Whether Discard is offered: on emails that made no booking and concern none.
+ * @param message the ledger row
+ */
+export const isDiscardable = (message: Pick<MessageSummary, 'status'>): boolean =>
+	ATTENTION_STATUSES.includes(message.status) || message.status === 'no_booking'
 
 /**
  * Whether a filter lets a message through, by the rule the server lists by. For
@@ -70,14 +78,18 @@ export const passesMessageFilter = (
 	switch (filter) {
 	case 'all':
 		return true
-	case 'attention':
-		return ATTENTION_STATUSES.includes(message.status) && !message.discarded
 	case 'waiting':
 		return WAITING_STATUSES.includes(message.status)
+	case 'attention':
+		return ATTENTION_STATUSES.includes(message.status) && !message.discarded
+	case 'bookings':
+		return BOOKING_STATUSES.includes(message.status) && !message.discarded
+	case 'no_booking':
+		return message.status === 'no_booking' && !message.discarded
 	case 'discarded':
-		return message.discarded
+		return message.discarded && !WAITING_STATUSES.includes(message.status)
 	default:
-		return message.status === filter
+		return false
 	}
 }
 
@@ -170,7 +182,7 @@ const failureNotice = (message: MessageSummary): MessageNotice | null => {
 const discardedNotice = (message: MessageSummary): MessageNotice | null => message.discarded
 	? {
 		type: 'info',
-		text: 'You discarded this message, so it no longer counts as needing attention. Its record is kept, which is also what stops the email being ingested again.',
+		text: 'You discarded this message. Its record is kept, which is also what stops the email being ingested again.',
 	}
 	: null
 

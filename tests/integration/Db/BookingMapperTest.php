@@ -115,13 +115,12 @@ final class BookingMapperTest extends MapperTestCase {
 		$archived = $this->booking(['reviewState' => 'archived']);
 
 		self::assertSame([$draft, $confirmed, $discarded, $archived], $this->listed());
-		self::assertSame([$draft], $this->listed(filter: 'draft'));
-		self::assertSame([$confirmed], $this->listed(filter: 'confirmed'));
-		self::assertSame([$discarded], $this->listed(filter: 'discarded'));
-		self::assertSame([$archived], $this->listed(filter: 'archived'));
+		self::assertSame([$draft], $this->listed(filter: 'review'));
+		self::assertSame([$confirmed], $this->listed(filter: 'settled'));
+		self::assertSame([$discarded, $archived], $this->listed(filter: 'put_away'));
 		self::assertSame([$draft, $confirmed], $this->listed(filter: 'visible'));
 		self::assertSame([$confirmed], $this->listed(type: 'train'));
-		self::assertSame([], $this->listed(filter: 'draft', type: 'train'));
+		self::assertSame([], $this->listed(filter: 'review', type: 'train'));
 		self::assertSame(['flight', 'train'], $this->bookings->findTypes(self::USER));
 	}
 
@@ -130,13 +129,17 @@ final class BookingMapperTest extends MapperTestCase {
 		$two = $this->booking(['duplicateGroupId' => 1, 'reviewState' => 'draft']);
 		$discardedThird = $this->booking(['duplicateGroupId' => 1, 'reviewState' => 'discarded']);
 		// Their only partner was put away, so there is nothing left to settle.
-		$this->booking(['duplicateGroupId' => 2]);
-		$this->booking(['duplicateGroupId' => 2, 'reviewState' => 'archived']);
-		$this->booking();
+		$alone = $this->booking(['duplicateGroupId' => 2]);
+		$archived = $this->booking(['duplicateGroupId' => 2, 'reviewState' => 'archived']);
+		$plain = $this->booking();
 		// Another user's booking in a group of the same number is no partner.
 		$this->booking(['duplicateGroupId' => 2], self::OTHER);
 
-		self::assertSame([$one, $two], $this->listed(filter: 'duplicates'));
+		// A draft that is also a possible duplicate is in the queue once.
+		self::assertSame([$one, $two], $this->listed(filter: 'review'));
+		self::assertSame(2, $this->bookings->countMatching(self::USER, ListQuery::bookings(filter: 'review')));
+		self::assertSame([$alone, $plain], $this->listed(filter: 'settled'));
+		self::assertSame([$discardedThird, $archived], $this->listed(filter: 'put_away'));
 		$marked = array_filter(
 			$this->bookings->findPage(self::USER, ListQuery::bookings()),
 			static fn (\JsonSerializable $row): bool => $row->jsonSerialize()['hasPossibleDuplicate'],

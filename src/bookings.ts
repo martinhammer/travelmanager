@@ -264,11 +264,11 @@ export const bookingListParams = (params: Omit<BookingListParams, 'today'>): Boo
 	({ ...params, today: localDate() })
 
 /**
- * Whether the review-state filter lets a booking through, by the rule the server
+ * Whether the review filter lets a booking through, by the rule the server
  * lists by. For the one record that is open; the list itself comes filtered.
  * @param filter the chip's key
  * @param booking the open booking
- * @param hasPossibleDuplicate whether it has another live booking to settle
+ * @param hasPossibleDuplicate whether it is live and has another live booking to settle
  */
 export const passesReviewFilter = (
 	filter: string,
@@ -278,10 +278,14 @@ export const passesReviewFilter = (
 	switch (filter) {
 	case 'all':
 		return true
-	case 'duplicates':
-		return hasPossibleDuplicate
+	case 'review':
+		return booking.reviewState === 'draft' || hasPossibleDuplicate
+	case 'settled':
+		return booking.reviewState === 'confirmed' && !hasPossibleDuplicate
+	case 'put_away':
+		return booking.reviewState === 'archived' || booking.reviewState === 'discarded'
 	default:
-		return booking.reviewState === filter
+		return false
 	}
 }
 

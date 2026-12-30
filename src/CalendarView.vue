@@ -298,7 +298,7 @@ const isMobile = useIsMobile()
 			<template v-if="summary.drafts > 0">
 				<span aria-hidden="true">·</span>
 				<NcButton variant="secondary" @click="onOpenDraft">
-					{{ t('travelmanager', '{n} draft(s) to review', { n: summary.drafts }) }}
+					{{ t('travelmanager', '{n} draft(s)', { n: summary.drafts }) }}
 				</NcButton>
 			</template>
 			<!-- Deliberately here and not on the bars. A bar already spends its

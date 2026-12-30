@@ -44,9 +44,8 @@ class SummaryController extends OCSController {
 	public function index(): DataResponse {
 		$uid = $this->userId ?? '';
 		return new DataResponse([
-			'draftBookings' => $this->bookingService->countBookings($uid, 'draft'),
+			'bookingsToReview' => $this->bookingService->countBookings($uid, 'review'),
 			'messagesNeedingAttention' => $this->messageMapper->countMatching($uid, 'attention'),
-			'possibleDuplicates' => $this->bookingService->countBookings($uid, 'duplicates'),
 			'bookingTypes' => $this->bookingService->bookingTypes($uid),
 			'messages' => $this->messageMapper->countMatching($uid, 'all'),
 			'bookings' => $this->bookingService->countBookings($uid, 'all'),

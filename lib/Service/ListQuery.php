@@ -23,17 +23,19 @@ final class ListQuery {
 	public const MAX_LIMIT = 500;
 
 	public const BOOKING_FILTERS = [
-		'all', 'draft', 'confirmed', 'discarded', 'archived',
-		// Everything not put away: neither discarded nor archived.
+		'all',
+		// The three below share out every booking, each in exactly one: what asks
+		// for the user, what is confirmed and asks nothing, what is put away.
+		'review', 'settled', 'put_away',
+		// Everything not put away, for the calendar.
 		'visible',
-		// Bookings with another live booking they may be the same as.
-		'duplicates',
 	];
 	public const BOOKING_SORTS = ['travel', 'added', 'title', 'trip', 'type', 'provider', 'reference', 'reviewState'];
 
 	public const MESSAGE_FILTERS = [
-		'all', 'attention', 'waiting', 'discarded',
-		'queued', 'processing', 'processed', 'failed', 'no_booking', 'dropped', 'related',
+		'all',
+		// Every message is in exactly one of these.
+		'waiting', 'attention', 'bookings', 'no_booking', 'discarded',
 	];
 	public const MESSAGE_SORTS = ['received', 'processed', 'attempts', 'subject', 'sender', 'status'];
 

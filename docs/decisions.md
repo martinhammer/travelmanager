@@ -12,6 +12,7 @@ one-line form of each is in `CLAUDE.md`. Add new entries here, dated.
 - Trips are first-class in MVP
 - Draft-then-confirm
 - A later email proposes an update, which only the user applies
+- The lists' chips are what you have to do, then what is settled
 - Whether two emails describe one booking is a judgement, not a key
 - Train and bus are the flight shape, not a new one
 - Booking state is two orthogonal axes, never one column
@@ -89,8 +90,8 @@ code follows the overrides.
 - **Draft-then-confirm**: LLM output is stored as drafts; nothing is pushed to
   Calendar/Notes until the user confirms (Calendar/Notes projection is deferred).
 - **A later email proposes an update, which only the user applies** (2026-12-24,
-  Martin, roadmap #2, spec `docs/follow-up-emails-spec.md`; **draft, on hold: the design is still under
-  review, do not build to this entry yet**).
+  Martin, design approved 2026-12-30, roadmap #2, spec `docs/follow-up-emails-spec.md`;
+  **not built yet**).
   Replaces "One message = one booking (MVP)", under which a later email was
   reported and never applied. That is still what the code does until the spec is
   implemented. The *first* email about a booking creates it. A later email that is
@@ -106,12 +107,28 @@ code follows the overrides.
     traveller names only one of them in each.
   - **App code finds the change, not the model's `changed` label**
     (`UpdatePlanner`, pure). It is worked out against the booking as it stands when
-    you look, so a proposal with nothing left closes itself.
+    you look, so a proposal with nothing left closes itself as rejected, with the
+    reason ("Replaced by a newer email").
   - **Never applied on its own, not even a plain time change.** One click is cheap,
     and old mail can turn up late.
   - **One proposal per email, oldest first by the email's sent date.** Per value,
     the most recently *sent* email wins, whatever order they arrived or were
-    applied in. Additions from an older email are still offered.
+    applied in, and the email that created the booking counts as applied. A value a
+    newer email set is shown struck through on the older proposal and skipped;
+    additions from an older email are still offered.
+  - **A rejected update puts its email in Discarded**, derived from the update's
+    state and never written on the message, so there is one decision and one way
+    back: the row's own Restore. No "Review again" button.
+  - **A follow-up whose booking is not found is a rejected update too** ("Booking not
+    found", message status `unmatched`), not "No booking". That pile is mostly
+    marketing, and this one may still be wanted: Retry makes it an update once the
+    original has been read. It asks for nothing until then.
+  - **The card is a neutral box with one Field / Now / Proposed table for every kind
+    of change**, cancellations and added passengers included. No sentences or special
+    buttons per case, and no separate History section: past updates are rows in the
+    booking's Related list, with Undo on the latest applied one.
+  - **The card and the booking's own actions are independent.** Applying to a draft
+    leaves it a draft; confirming does not decide the update.
   - **In place, not a new booking.** The id, trip and review state stay;
     `superseded` stays reserved.
   - **A cancelled leg is a flag on the segment** and the booking stays active. A
@@ -123,6 +140,21 @@ code follows the overrides.
     values of what it changed. These are not booking versions.
   - **No backfill** of emails already stored as `related`; a Retry turns one into a
     proposal.
+- **The lists' chips are what you have to do, then what is settled** (2026-12-30,
+  Martin, roadmap #2, spec `docs/follow-up-emails-spec.md` §8; **not built yet**).
+  Bookings: All · To review · Confirmed · Archived & discarded. Messages: All ·
+  Waiting · Problems · Bookings · No booking · Discarded.
+  - **To review is one queue**: drafts, possible duplicates and bookings with a
+    pending update. A chip per reason would have made seven, and each row already
+    says why it is there. Confirmed is what is left: confirmed, with nothing pending.
+  - **The Bookings counter is that same number**, each booking once. So possible
+    duplicates now count in the navigation.
+  - **The buckets do not overlap.** A discarded email leaves its own bucket, and its
+    first lozenge still says where it came from. Discard is offered on No booking
+    emails too.
+  - **Labels say what the email was to you**: "New booking" (was "Bookings
+    extracted"), "Invalid" (was "Rejected", which now means a rejected update), and
+    "Message" for the "Source email" row in a booking's Related list.
 - **Whether two emails describe one booking is a judgement, not a key.** The
   original rule was a single SQL conjunction on
   `(user_id, type, provider, booking_reference)`. Two real emails walked through
@@ -351,9 +383,10 @@ code follows the overrides.
       the earliest (`firstDuplicate`, extracted alongside `firstDraft` over a
       shared `earliest`). `CalendarItem.duplicate` is the row's
       `hasPossibleDuplicate`, which the server works out, since the rule involves
-      every *other* booking. **A pending update is the exception** (2026-12-24,
-      approved in the mocks, not built yet): its bar does get an update icon and an
-      amber outline, because it has no second bar to give it away.
+      every *other* booking. **A pending update follows the same rule** (2026-12-30,
+      not built yet): a "{n} update(s)" button in the summary, and on the bar only
+      "Update pending" in its tooltip and `aria-label`. The drafts button then drops
+      "to review", since being a button says there is something to open.
     - **`hasPossibleDuplicate` looks for a live partner** rather than
       testing `duplicateGroupId`: a group whose only other member you discarded
       still leaves an id on the row, and a mark with nothing left to compare
@@ -363,6 +396,8 @@ code follows the overrides.
       you hide it would make the toggle look like it resolved something.
     - **No navigation counter.** The month summary and the filter chip cover it;
       the nav is the one place a number costs attention on every screen.
+      **Changed 2026-12-30** (not built yet): the chip becomes part of To review, and
+      the Bookings counter counts that whole queue. See "The lists' chips".
   - **The Messages row banner shows on every email of a group**, derived from
     that run's booking having a partner left to compare with
     (`messageNotices(message, created)` → `hasPossibleDuplicate`,
@@ -524,7 +559,9 @@ code follows the overrides.
     keeps the button off rows that never asked for anything.
   - **Discarded rows stay in every other filter**, including their own status,
     plus a **Discarded** chip so one can be found again. Discarding changes what
-    the app asks of you, not what it did.
+    the app asks of you, not what it did. **Changed 2026-12-30** (not built yet): a
+    discarded row is listed under All and Discarded only, and Discard is also offered
+    on No booking emails. See "The lists' chips".
   - **A retry clears it**, because re-running is how you say you think it can work
     after all — and that attempt's outcome is unknown, so a failure the user has
     not seen yet must be able to ask again.

@@ -182,9 +182,8 @@ namespace OCA\TravelManager;
  * }
  *
  * @psalm-type TravelManagerSummary = array{
- *     draftBookings: int,
+ *     bookingsToReview: int,
  *     messagesNeedingAttention: int,
- *     possibleDuplicates: int,
  *     bookingTypes: list<string>,
  *     messages: int,
  *     bookings: int,

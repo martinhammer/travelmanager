@@ -24,6 +24,14 @@ class ProcessedMessageMapper extends QBMapper {
 		'failure_kind', 'issue_reasons', 'related_booking_ids', 'error', 'processed_at', 'discarded', 'attachments',
 	];
 
+	/** The statuses each list filter holds; `all` and `discarded` are not about status. */
+	private const FILTER_STATUSES = [
+		'waiting' => [ProcessedMessage::STATUS_QUEUED, ProcessedMessage::STATUS_PROCESSING],
+		'attention' => [ProcessedMessage::STATUS_FAILED, ProcessedMessage::STATUS_DROPPED],
+		'bookings' => [ProcessedMessage::STATUS_PROCESSED, ProcessedMessage::STATUS_RELATED],
+		'no_booking' => [ProcessedMessage::STATUS_NO_BOOKING],
+	];
+
 	public function __construct(IDBConnection $db) {
 		parent::__construct($db, 'travelmanager_messages', ProcessedMessage::class);
 	}
@@ -146,31 +154,25 @@ class ProcessedMessageMapper extends QBMapper {
 	}
 
 	private function applyFilter(IQueryBuilder $qb, string $filter): void {
-		switch ($filter) {
-			case 'all':
-				break;
-			case 'attention':
-				// The pipeline failed to get a booking, and the user has not said
-				// that is fine.
-				$qb->andWhere($qb->expr()->in('status', $qb->createNamedParameter(
-					[ProcessedMessage::STATUS_FAILED, ProcessedMessage::STATUS_DROPPED],
-					IQueryBuilder::PARAM_STR_ARRAY,
-				)))
-					->andWhere($qb->expr()->eq('discarded', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL)));
-				break;
-			case 'waiting':
-				$qb->andWhere($qb->expr()->in('status', $qb->createNamedParameter(
-					[ProcessedMessage::STATUS_QUEUED, ProcessedMessage::STATUS_PROCESSING],
+		if ($filter === 'all') {
+			return;
+		}
+		if ($filter === 'discarded') {
+			// A row on its way to the model again counts as waiting, whatever was
+			// decided about its last attempt, so that no row is in two filters.
+			$qb->andWhere($qb->expr()->eq('discarded', $qb->createNamedParameter(true, IQueryBuilder::PARAM_BOOL)))
+				->andWhere($qb->expr()->notIn('status', $qb->createNamedParameter(
+					self::FILTER_STATUSES['waiting'],
 					IQueryBuilder::PARAM_STR_ARRAY,
 				)));
-				break;
-			case 'discarded':
-				$qb->andWhere($qb->expr()->eq('discarded', $qb->createNamedParameter(true, IQueryBuilder::PARAM_BOOL)));
-				break;
-			default:
-				// A discarded row stays under its own status: discarding changes
-				// what the app asks of the user, not what happened.
-				$qb->andWhere($qb->expr()->eq('status', $qb->createNamedParameter($filter)));
+			return;
+		}
+		$qb->andWhere($qb->expr()->in('status', $qb->createNamedParameter(
+			self::FILTER_STATUSES[$filter] ?? [],
+			IQueryBuilder::PARAM_STR_ARRAY,
+		)));
+		if ($filter !== 'waiting') {
+			$qb->andWhere($qb->expr()->eq('discarded', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL)));
 		}
 	}
 

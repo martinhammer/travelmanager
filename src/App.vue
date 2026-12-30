@@ -25,7 +25,7 @@ import {
 	view,
 } from './navigation'
 import type { ViewName } from './detail'
-import { attentionCount, draftBookingCount, loadInitial, summary, trips } from './store'
+import { attentionCount, bookingsToReview, loadInitial, summary, trips } from './store'
 import './grid.css'
 import './calendar.css'
 
@@ -103,10 +103,10 @@ const showView = (name: ViewName): void => {
 					:active="view === 'bookings'"
 					@click.prevent="showView('bookings')">
 					<template #counter>
-						<NavCounter :attention="draftBookingCount"
+						<NavCounter :attention="bookingsToReview"
 							:total="summary.bookings"
-							:label="t('travelmanager', '{n} of {total} bookings await review',
-								{ n: draftBookingCount, total: summary.bookings })" />
+							:label="t('travelmanager', '{n} bookings to review, of {total}',
+								{ n: bookingsToReview, total: summary.bookings })" />
 					</template>
 				</NcAppNavigationItem>
 				<NcAppNavigationItem :name="t('travelmanager', 'Trips')"

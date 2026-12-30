@@ -76,11 +76,23 @@ final class ProcessedMessageMapperTest extends MapperTestCase {
 		self::assertSame([$dropped, $failed], $this->listed(filter: 'attention'));
 		self::assertSame([$sent, $queued], $this->listed(filter: 'waiting'));
 		self::assertSame([$settled], $this->listed(filter: 'discarded'));
-		// The ledger records what happened, so a discard does not hide the row
-		// from its own status.
-		self::assertSame([$settled, $failed], $this->listed(filter: 'failed'));
 		self::assertSame([$empty], $this->listed(filter: 'no_booking'));
-		self::assertSame([], $this->listed(filter: 'related'));
+		self::assertSame([], $this->listed(filter: 'bookings'));
+	}
+
+	public function testEveryMessageIsInExactlyOneFilter(): void {
+		foreach (ProcessedMessage::STATUS_ORDER as $status) {
+			$this->message(['status' => $status]);
+			$this->message(['status' => $status, 'discarded' => true]);
+		}
+		$shared = [];
+		foreach (array_diff(ListQuery::MESSAGE_FILTERS, ['all']) as $filter) {
+			$shared = [...$shared, ...$this->listed(filter: $filter)];
+		}
+		$all = $this->listed();
+		sort($shared);
+		sort($all);
+		self::assertSame($all, $shared);
 	}
 
 	public function testPagesCoverEveryRowOnceEvenWhenAllCompareEqual(): void {

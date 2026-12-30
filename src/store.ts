@@ -36,9 +36,8 @@ import { tripRows } from './trips'
  */
 
 export const summary = ref<Summary>({
-	draftBookings: 0,
+	bookingsToReview: 0,
 	messagesNeedingAttention: 0,
-	possibleDuplicates: 0,
 	bookingTypes: [],
 	messages: 0,
 	bookings: 0,
@@ -157,5 +156,5 @@ export const tripColors = computed(() => Object.fromEntries(
 export const availableTypes = computed(() => summary.value.bookingTypes)
 
 // Navigation counters: what awaits you, not totals.
-export const draftBookingCount = computed(() => summary.value.draftBookings)
+export const bookingsToReview = computed(() => summary.value.bookingsToReview)
 export const attentionCount = computed(() => summary.value.messagesNeedingAttention)
