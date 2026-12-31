@@ -643,6 +643,12 @@ Undo would restore the wrong thing. The skipped rows are counted in the report. 
 refresh each inserted booking. A segment's `cancelled` flag travels in `details`.
 `BackupFormat::MESSAGE_STATUSES` gains `unmatched`.
 
+*Built:* the report's three counts gain `updates`; the skipped rows are the
+difference between the file's and the imported ones, and get no line each, as their
+booking is listed. An update whose booking is not in the file refuses the file, as a
+missing trip does, so an export leaves such a row out. The refresh after an import
+comes with `BookingUpdateService` in step 5.
+
 ## 10. Code and docs to change
 
 New: migration, `Db/BookingUpdate`, `Db/BookingUpdateMapper`,

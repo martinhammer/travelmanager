@@ -230,6 +230,7 @@ namespace OCA\TravelManager;
  *     trips: int,
  *     bookings: int,
  *     messages: int,
+ *     updates: int,
  * }
  *
  * @psalm-type TravelManagerBackupSkip = array{

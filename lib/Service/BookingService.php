@@ -6,6 +6,7 @@ namespace OCA\TravelManager\Service;
 
 use OCA\TravelManager\Db\Booking;
 use OCA\TravelManager\Db\BookingMapper;
+use OCA\TravelManager\Db\BookingUpdateMapper;
 use OCA\TravelManager\Db\ColumnText;
 use OCA\TravelManager\Db\Trip;
 use OCA\TravelManager\Db\TripMapper;
@@ -43,6 +44,7 @@ class BookingService {
 	public function __construct(
 		private BookingMapper $bookingMapper,
 		private TripMapper $tripMapper,
+		private BookingUpdateMapper $updateMapper,
 		private BookingMatcher $matcher,
 		private IDBConnection $db,
 		private ITimeFactory $timeFactory,
@@ -345,13 +347,15 @@ class BookingService {
 
 	/**
 	 * Delete a booking for good. Unlike discarding, this leaves no tombstone, so
-	 * a later email about the same booking will re-create it as a draft.
+	 * a later email about the same booking will re-create it as a draft. What
+	 * other emails said about it goes with it.
 	 */
 	public function purge(string $userId, int $bookingId): void {
 		$booking = $this->bookingMapper->find($bookingId, $userId);
 		$groupId = $booking->getDuplicateGroupId();
 		$this->inTransaction(function () use ($booking, $userId, $groupId): void {
 			$this->bookingMapper->delete($booking);
+			$this->updateMapper->deleteForBooking($userId, $booking->getId());
 			if ($groupId !== null) {
 				$this->tidyDuplicateGroup($userId, $groupId);
 			}

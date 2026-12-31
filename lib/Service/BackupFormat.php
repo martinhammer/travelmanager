@@ -11,6 +11,7 @@ use OCA\TravelManager\Service\Dto\BackupBooking;
 use OCA\TravelManager\Service\Dto\BackupContents;
 use OCA\TravelManager\Service\Dto\BackupMessage;
 use OCA\TravelManager\Service\Dto\BackupTrip;
+use OCA\TravelManager\Service\Dto\BackupUpdate;
 
 /**
  * Decides whether a file is a backup we can restore, and turns it into typed rows.
@@ -28,16 +29,19 @@ class BackupFormat {
 	/**
 	 * Bump on any change an older build could not read; older files stay readable.
 	 * 2: messages may have the failure kind `read`.
+	 * 3: the section `updates`, and messages may have the status `unmatched`.
 	 */
-	public const VERSION = 2;
+	public const VERSION = 3;
 	/** Every date in the file: stored wall-clock, no offset (V8). */
 	public const DATE_FORMAT = 'Y-m-d\TH:i:s';
 
 	private const BOOKING_STATUSES = ['active', 'cancelled', 'superseded'];
 	private const REVIEW_STATES = ['draft', 'confirmed', 'discarded', 'archived'];
-	private const MESSAGE_STATUSES = ['queued', 'processing', 'processed', 'failed', 'no_booking', 'dropped', 'related'];
+	private const MESSAGE_STATUSES = ['queued', 'processing', 'processed', 'failed', 'no_booking', 'dropped', 'related', 'unmatched'];
 	private const FAILURE_KINDS = ['schedule', 'provider', 'validation', 'no_text', 'read'];
 	private const TRIP_TYPES = ['work', 'leisure'];
+	private const UPDATE_STATES = ['pending', 'applied', 'rejected'];
+	private const UPDATE_REASONS = ['replaced', 'nothing_new'];
 
 	// Limits on what a file can make us store, or send to the model. A file is
 	// text anyone can edit, and every row lands under the importing user's id,
@@ -49,7 +53,10 @@ class BackupFormat {
 	private const MAX_ROWS = 50000;
 	/** `error`, `lastResponse` and trip notes, as the model's response is stored. */
 	private const LONG_TEXT = 20000;
-	/** A booking's details are read from a response of at most LONG_TEXT characters. */
+	/**
+	 * A booking's details are read from a response of at most LONG_TEXT characters,
+	 * and so is what an update holds.
+	 */
 	private const DETAILS_BYTES = 100000;
 	/** `attempts` is an INTEGER column. */
 	private const INT_MAX = 2147483647;
@@ -108,9 +115,25 @@ class BackupFormat {
 			$messages[] = $message;
 		}
 
+		$updates = [];
+		$updateIds = [];
+		foreach ($version < 3 ? [] : $this->rows($root, 'updates') as $index => $row) {
+			$update = $this->update($row, 'updates[' . $index . ']');
+			if (isset($updateIds[$update->id])) {
+				throw new InvalidBackupException('updates[' . $index . '].id: used by more than one update.');
+			}
+			if (!isset($bookingIds[$update->bookingId])) {
+				throw new InvalidBackupException('updates[' . $index . '].bookingId: no such booking in this file.');
+			}
+			$updateIds[$update->id] = true;
+			$updates[] = $update;
+		}
+
 		// Ids carry no meaning across servers, but the order they imply does: the
-		// queue releases by row id, and a duplicate group is named after its oldest.
+		// queue releases by row id, a duplicate group is named after its oldest, and
+		// of two updates applied in the same second the later row is the later one.
 		usort($bookings, static fn (BackupBooking $a, BackupBooking $b): int => $a->id <=> $b->id);
+		usort($updates, static fn (BackupUpdate $a, BackupUpdate $b): int => $a->id <=> $b->id);
 
 		return new BackupContents(
 			$this->string($root, 'appVersion', 'appVersion', 32),
@@ -119,6 +142,7 @@ class BackupFormat {
 			$trips,
 			$bookings,
 			$messages,
+			$updates,
 		);
 	}
 
@@ -173,8 +197,8 @@ class BackupFormat {
 		if ($details !== null && !is_array($details)) {
 			throw new InvalidBackupException($at . '.details: expected an object.');
 		}
-		if ($details !== null && strlen(json_encode($details, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) > self::DETAILS_BYTES) {
-			throw new InvalidBackupException($at . '.details: larger than ' . self::DETAILS_BYTES . ' bytes.');
+		if ($details !== null) {
+			$this->fitsJson($details, 'details', $at);
 		}
 		$confidence = $row['confidence'] ?? null;
 		if ($confidence !== null && !is_int($confidence) && !is_float($confidence)) {
@@ -234,6 +258,59 @@ class BackupFormat {
 			$this->bool($row, 'discarded', $at),
 			$this->attachments($row, $at),
 		);
+	}
+
+	/** @param array<array-key, mixed> $row */
+	private function update(array $row, string $at): BackupUpdate {
+		$messageId = $this->string($row, 'sourceMessageId', $at, 255);
+		if ($messageId === '') {
+			throw new InvalidBackupException($at . '.sourceMessageId: must not be empty.');
+		}
+		$state = $this->choice($row, 'state', $at, self::UPDATE_STATES);
+		$reason = $this->optionalChoice($row, 'reason', $at, self::UPDATE_REASONS);
+		if ($reason !== null && $state !== 'rejected') {
+			throw new InvalidBackupException($at . '.reason: only a rejected update has one.');
+		}
+		return new BackupUpdate(
+			$this->int($row, 'id', $at),
+			$this->int($row, 'bookingId', $at),
+			$messageId,
+			$this->date($row, 'sentAt', $at) ?? throw new InvalidBackupException($at . '.sentAt: missing.'),
+			$this->objects($row, 'extracted', $at) ?? throw new InvalidBackupException($at . '.extracted: missing.'),
+			$state,
+			$reason,
+			$this->objects($row, 'changes', $at),
+			$this->date($row, 'createdAt', $at),
+			$this->date($row, 'decidedAt', $at),
+		);
+	}
+
+	/**
+	 * A list of objects that is stored as JSON.
+	 *
+	 * @param array<array-key, mixed> $row
+	 * @return list<array<array-key, mixed>>|null
+	 */
+	private function objects(array $row, string $key, string $at): ?array {
+		if (!isset($row[$key])) {
+			return null;
+		}
+		$objects = [];
+		foreach ($this->list($row, $key, $at) as $value) {
+			if (!is_array($value)) {
+				throw new InvalidBackupException($this->field($key, $at) . ': expected a list of objects.');
+			}
+			$objects[] = $value;
+		}
+		$this->fitsJson($objects, $key, $at);
+		return $objects;
+	}
+
+	/** @param array<array-key, mixed> $value */
+	private function fitsJson(array $value, string $key, string $at): void {
+		if (strlen(json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) > self::DETAILS_BYTES) {
+			throw new InvalidBackupException($this->field($key, $at) . ': larger than ' . self::DETAILS_BYTES . ' bytes.');
+		}
 	}
 
 	/**

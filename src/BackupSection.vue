@@ -9,7 +9,7 @@ import { showError } from '@nextcloud/dialogs'
 import { n, t } from '@nextcloud/l10n'
 import { generateUrl } from '@nextcloud/router'
 import { type BackupCounts, type BackupReport, type BackupSkip, exportBackup, importBackup, previewBackup } from './api'
-import { backupFileName, exportedAtDate, importReportFileName, importReportText, nothingToImport, refusalMessage, skipRoute } from './backup'
+import { backupFileName, exportedAtDate, importReportFileName, importReportText, nothingToImport, refusalMessage, skipRoute, updatesSkipped } from './backup'
 
 const emit = defineEmits<{ changed: [] }>()
 
@@ -144,7 +144,11 @@ const describeCounts = (counts: BackupCounts): string => [
 	n('travelmanager', '%n trip', '%n trips', counts.trips),
 	n('travelmanager', '%n booking', '%n bookings', counts.bookings),
 	n('travelmanager', '%n message', '%n messages', counts.messages),
+	...(counts.updates > 0 ? [n('travelmanager', '%n update', '%n updates', counts.updates)] : []),
 ].join(', ')
+
+const describeUpdatesSkipped = (report: BackupReport): string =>
+	n('travelmanager', '%n update was skipped with its booking.', '%n updates were skipped with their bookings.', updatesSkipped(report))
 
 const formatExportedAt = (report: BackupReport): string => exportedAtDate(report.exportedAt).toLocaleString()
 
@@ -163,6 +167,7 @@ const onDownloadReport = () => {
 		t('travelmanager', 'Imported: {counts}', { counts: describeCounts(report.imported) }),
 		...(report.requeued > 0 ? [n('travelmanager', 'Queued for the model: %n email', 'Queued for the model: %n emails', report.requeued)] : []),
 		n('travelmanager', 'Skipped: %n item', 'Skipped: %n items', report.skipped.length),
+		...(updatesSkipped(report) > 0 ? [describeUpdatesSkipped(report)] : []),
 	]
 	const text = importReportText(summary, report.skipped, skipReason, (skip) => {
 		const link = skipLink(skip)
@@ -286,6 +291,9 @@ const onDownloadReport = () => {
 						<span :class="$style.hint">{{ skipReason(skip) }}</span>
 					</li>
 				</ul>
+				<p v-if="updatesSkipped(result) > 0" :class="$style.hint">
+					{{ describeUpdatesSkipped(result) }}
+				</p>
 			</template>
 		</template>
 		<template #actions>

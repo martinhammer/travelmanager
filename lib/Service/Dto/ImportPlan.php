@@ -13,6 +13,7 @@ class ImportPlan {
 	 * @param array<int, int> $bookingMatches backup booking id => existing booking id
 	 * @param list<BackupMessage> $messages to create
 	 * @param list<ImportSkip> $skipped
+	 * @param list<BackupUpdate> $updates to create, all of bookings to create
 	 */
 	public function __construct(
 		public readonly array $trips,
@@ -21,6 +22,7 @@ class ImportPlan {
 		public readonly array $bookingMatches,
 		public readonly array $messages,
 		public readonly array $skipped,
+		public readonly array $updates,
 	) {
 	}
 

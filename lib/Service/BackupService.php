@@ -6,6 +6,8 @@ namespace OCA\TravelManager\Service;
 
 use OCA\TravelManager\Db\Booking;
 use OCA\TravelManager\Db\BookingMapper;
+use OCA\TravelManager\Db\BookingUpdate;
+use OCA\TravelManager\Db\BookingUpdateMapper;
 use OCA\TravelManager\Db\ColumnText;
 use OCA\TravelManager\Db\IngestionLog;
 use OCA\TravelManager\Db\ProcessedMessage;
@@ -19,6 +21,7 @@ use OCA\TravelManager\Service\Dto\BackupBooking;
 use OCA\TravelManager\Service\Dto\BackupContents;
 use OCA\TravelManager\Service\Dto\BackupMessage;
 use OCA\TravelManager\Service\Dto\BackupTrip;
+use OCA\TravelManager\Service\Dto\BackupUpdate;
 use OCA\TravelManager\Service\Dto\ExistingBooking;
 use OCA\TravelManager\Service\Dto\ImportPlan;
 use OCA\TravelManager\Service\Dto\ImportSkip;
@@ -29,8 +32,8 @@ use OCP\IDBConnection;
 /**
  * Backs up one user's data to a file and restores it, here or on another server.
  *
- * The file holds what cannot be recovered from elsewhere: bookings, trips and the
- * message ledger, whose RFC Message-IDs are what make the same mailbox read as
+ * The file holds what cannot be recovered from elsewhere: bookings with their
+ * updates, trips and the message ledger, whose RFC Message-IDs are what make the same mailbox read as
  * already processed afterwards. It leaves out settings (the IMAP password above
  * all), the debug log, and the task correlation rows, which point at tasks on the
  * exporting server. It names no user, so a backup can move between accounts.
@@ -44,6 +47,7 @@ class BackupService {
 		private BookingMapper $bookingMapper,
 		private TripMapper $tripMapper,
 		private ProcessedMessageMapper $messageMapper,
+		private BookingUpdateMapper $updateMapper,
 		private TaskMapMapper $taskMapMapper,
 		private BackupFormat $format,
 		private BackupImportPlanner $planner,
@@ -65,6 +69,13 @@ class BackupService {
 		$trips = $this->tripMapper->findAllOldestFirst($userId);
 		$bookings = $this->bookingMapper->findAllOldestFirst($userId);
 		$messages = $this->messageMapper->findAllOldestFirst($userId);
+		// The lists are read one after the other, so an update can be here whose
+		// booking came or went in between. A file holding it would be refused.
+		$bookingIds = array_flip(array_map(static fn (Booking $b): int => $b->getId(), $bookings));
+		$updates = array_values(array_filter(
+			$this->updateMapper->findAllOldestFirst($userId),
+			static fn (BookingUpdate $u): bool => isset($bookingIds[$u->getBookingId()]),
+		));
 
 		$json = json_encode([
 			'format' => BackupFormat::FORMAT,
@@ -75,12 +86,13 @@ class BackupService {
 			'trips' => array_map($this->tripRow(...), $trips),
 			'bookings' => array_map($this->bookingRow(...), $bookings),
 			'messages' => array_map(fn (ProcessedMessage $m): array => $this->messageRow($m, $includeEmailText), $messages),
+			'updates' => array_map($this->updateRow(...), $updates),
 		], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
 
 		$this->activityLog->info(
 			$userId,
 			IngestionLog::STEP_BACKUP,
-			'Exported a backup: ' . count($trips) . ' trip(s), ' . count($bookings) . ' booking(s), ' . count($messages) . ' message(s)'
+			'Exported a backup: ' . count($trips) . ' trip(s), ' . count($bookings) . ' booking(s), ' . count($messages) . ' message(s), ' . count($updates) . ' update(s)'
 				. ($includeEmailText ? '' : ', without email text'),
 		);
 		return $json;
@@ -120,6 +132,7 @@ class BackupService {
 			$existing = $this->existingCounts($userId);
 			if ($replace) {
 				$this->bookingMapper->deleteAllForUser($userId);
+				$this->updateMapper->deleteAllForUser($userId);
 				$this->tripMapper->deleteAllForUser($userId);
 				$this->messageMapper->deleteAllForUser($userId);
 				$this->taskMapMapper->deleteAllForUser($userId);
@@ -147,6 +160,10 @@ class BackupService {
 				$this->insertMessage($userId, $message, $linkable);
 			}
 
+			foreach ($plan->updates as $update) {
+				$this->insertUpdate($userId, $update, $bookingIds[$update->bookingId]);
+			}
+
 			$this->db->commit();
 		} catch (\Throwable $e) {
 			$this->db->rollBack();
@@ -163,7 +180,7 @@ class BackupService {
 			$userId,
 			IngestionLog::STEP_BACKUP,
 			($replace ? 'Replaced all data with a backup' : 'Imported a backup') . ' from ' . $backup->exportedAt . ': '
-				. $imported['trips'] . ' trip(s), ' . $imported['bookings'] . ' booking(s), ' . $imported['messages'] . ' message(s) written, '
+				. $imported['trips'] . ' trip(s), ' . $imported['bookings'] . ' booking(s), ' . $imported['messages'] . ' message(s), ' . $imported['updates'] . ' update(s) written, '
 				. count($plan->skipped) . ' skipped, ' . $plan->requeued() . ' queued for the model',
 			implode("\n", array_map(
 				static fn (ImportSkip $skip): string => '[' . $skip->reason . '] ' . $skip->kind . ': ' . $skip->label,
@@ -179,6 +196,7 @@ class BackupService {
 			'trips' => count($this->existingTrips($userId)),
 			'bookings' => count($this->existingBookings($userId)),
 			'messages' => count($this->messageMapper->findIdsByMessageId($userId)),
+			'updates' => $this->updateMapper->countForUser($userId),
 		];
 	}
 
@@ -208,9 +226,9 @@ class BackupService {
 			'appVersion' => $backup->appVersion,
 			'exportedAt' => $backup->exportedAt,
 			'includesEmailText' => $backup->includesEmailText,
-			'inFile' => ['trips' => count($backup->trips), 'bookings' => count($backup->bookings), 'messages' => count($backup->messages)],
+			'inFile' => ['trips' => count($backup->trips), 'bookings' => count($backup->bookings), 'messages' => count($backup->messages), 'updates' => count($backup->updates)],
 			'existing' => $existing,
-			'imported' => ['trips' => count($plan->trips), 'bookings' => count($plan->bookings), 'messages' => count($plan->messages)],
+			'imported' => ['trips' => count($plan->trips), 'bookings' => count($plan->bookings), 'messages' => count($plan->messages), 'updates' => count($plan->updates)],
 			'requeued' => $plan->requeued(),
 			'skipped' => array_map(
 				static fn (ImportSkip $skip): array => ['kind' => $skip->kind, 'reason' => $skip->reason, 'label' => $skip->label, 'existingId' => $skip->existingId],
@@ -282,6 +300,35 @@ class BackupService {
 			'discarded' => $message->getDiscarded(),
 			'attachments' => AttachmentRecord::decodeList($message->getAttachments()),
 		];
+	}
+
+	/** @return array<string, mixed> */
+	private function updateRow(BookingUpdate $update): array {
+		$changes = $update->getChanges();
+		return [
+			'id' => $update->getId(),
+			'bookingId' => $update->getBookingId(),
+			'sourceMessageId' => $update->getSourceMessageId(),
+			'sentAt' => $this->dateString($update->getSentAt()),
+			'extracted' => self::objects($update->getExtracted()),
+			'state' => $update->getState(),
+			'reason' => $update->getReason(),
+			'changes' => $changes === null ? null : self::objects($changes),
+			'createdAt' => $this->dateString($update->getCreatedAt()),
+			'decidedAt' => $this->dateString($update->getDecidedAt()),
+		];
+	}
+
+	/**
+	 * A stored list of objects. Anything else is left out, or the import would
+	 * refuse the whole file for it.
+	 *
+	 * @return list<array<array-key, mixed>>
+	 */
+	private static function objects(string $json): array {
+		/** @var mixed $list */
+		$list = json_decode($json, true);
+		return is_array($list) ? array_values(array_filter($list, static fn (mixed $value): bool => is_array($value))) : [];
 	}
 
 	private function insertTrip(string $userId, BackupTrip $row): int {
@@ -357,6 +404,21 @@ class BackupService {
 		$message->setDiscarded($row->discarded);
 		$message->setAttachments($row->attachments === [] ? null : json_encode($row->attachments, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 		$this->messageMapper->insert($message);
+	}
+
+	private function insertUpdate(string $userId, BackupUpdate $row, int $bookingId): void {
+		$update = new BookingUpdate();
+		$update->setUserId($userId);
+		$update->setBookingId($bookingId);
+		$update->setSourceMessageId($row->sourceMessageId);
+		$update->setSentAt(new \DateTime($row->sentAt));
+		$update->setExtracted(json_encode($row->extracted, JSON_THROW_ON_ERROR));
+		$update->setState($row->state);
+		$update->setReason($row->reason);
+		$update->setChanges($row->changes === null ? null : json_encode($row->changes, JSON_THROW_ON_ERROR));
+		$update->setCreatedAt($this->toDateTime($row->createdAt));
+		$update->setDecidedAt($this->toDateTime($row->decidedAt));
+		$this->updateMapper->insert($update);
 	}
 
 	private function dateString(?\DateTime $date): ?string {

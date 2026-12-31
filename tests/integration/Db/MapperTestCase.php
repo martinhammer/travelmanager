@@ -6,6 +6,8 @@ namespace Integration\Db;
 
 use OCA\TravelManager\Db\Booking;
 use OCA\TravelManager\Db\BookingMapper;
+use OCA\TravelManager\Db\BookingUpdate;
+use OCA\TravelManager\Db\BookingUpdateMapper;
 use OCA\TravelManager\Db\ProcessedMessage;
 use OCA\TravelManager\Db\ProcessedMessageMapper;
 use OCA\TravelManager\Db\Trip;
@@ -27,6 +29,7 @@ abstract class MapperTestCase extends TestCase {
 	protected BookingMapper $bookings;
 	protected ProcessedMessageMapper $messages;
 	protected TripMapper $trips;
+	protected BookingUpdateMapper $updates;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -37,6 +40,7 @@ abstract class MapperTestCase extends TestCase {
 		$this->bookings = new BookingMapper($db);
 		$this->messages = new ProcessedMessageMapper($db);
 		$this->trips = new TripMapper($db);
+		$this->updates = new BookingUpdateMapper($db);
 		$this->wipe();
 	}
 
@@ -52,6 +56,7 @@ abstract class MapperTestCase extends TestCase {
 			$this->bookings->deleteAllForUser($user);
 			$this->messages->deleteAllForUser($user);
 			$this->trips->deleteAllForUser($user);
+			$this->updates->deleteAllForUser($user);
 		}
 	}
 
@@ -96,7 +101,22 @@ abstract class MapperTestCase extends TestCase {
 	/**
 	 * @param array<string, mixed> $values
 	 */
-	private function fill(Booking|ProcessedMessage $entity, array $values): void {
+	protected function update(int $bookingId, array $values = [], string $user = self::USER): int {
+		$update = new BookingUpdate();
+		$update->setUserId($user);
+		$update->setBookingId($bookingId);
+		$this->fill($update, $values + [
+			'sourceMessageId' => '<update@example.com>',
+			'sentAt' => '2026-01-02 00:00:00',
+			'extracted' => '[]',
+		]);
+		return $this->updates->insert($update)->getId();
+	}
+
+	/**
+	 * @param array<string, mixed> $values
+	 */
+	private function fill(Booking|BookingUpdate|ProcessedMessage $entity, array $values): void {
 		foreach ($values as $property => $value) {
 			$isDate = is_string($value) && preg_match('/(At|Date)$/', $property) === 1;
 			$entity->{'set' . ucfirst($property)}($isDate ? new \DateTime($value) : $value);

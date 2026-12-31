@@ -56,6 +56,14 @@ export const nothingToImport = (report: BackupReport): boolean =>
 	report.imported.trips + report.imported.bookings + report.imported.messages === 0
 
 /**
+ * How many updates stay behind because the booking they belong to is already here.
+ * They are not among the skipped rows, which list that booking.
+ * @param report the preview or the import
+ */
+export const updatesSkipped = (report: BackupReport): number =>
+	report.inFile.updates - report.imported.updates
+
+/**
  * An import report as plain text: one block per skipped row. The wording is passed
  * in because this module stays free of `@nextcloud/*` (§7). A label comes from an
  * email subject, so its whitespace is collapsed to keep each row's block intact.

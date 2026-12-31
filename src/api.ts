@@ -547,6 +547,8 @@ export interface BackupCounts {
 	trips: number
 	bookings: number
 	messages: number
+	/** Follow-up emails' updates, which go with their booking. */
+	updates: number
 }
 
 /** One row of a backup that was not written, and the row it gave way to, if any. */

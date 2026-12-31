@@ -40,7 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was read every 15 minutes whatever it said.
 - Mail already processed is no longer downloaded again on every read.
 - The admin setting for messages read per run now counts new messages only.
-- Backup files are now format version 2. Older backups can still be imported; an
+- Backup files are now format version 3. Older backups can still be imported; an
   older version of the app refuses the new ones.
 - **Breaking for API users:** `GET /api/bookings` and `GET /api/messages` return a
   page, `{items, total, offset, limit}`, instead of a bare array: 100 rows unless

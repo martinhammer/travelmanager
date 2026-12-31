@@ -9,6 +9,7 @@ use OCA\TravelManager\Service\Dto\BackupBooking;
 use OCA\TravelManager\Service\Dto\BackupContents;
 use OCA\TravelManager\Service\Dto\BackupMessage;
 use OCA\TravelManager\Service\Dto\BackupTrip;
+use OCA\TravelManager\Service\Dto\BackupUpdate;
 use OCA\TravelManager\Service\Dto\ExistingBooking;
 use OCA\TravelManager\Service\Dto\ImportSkip;
 use PHPUnit\Framework\TestCase;
@@ -237,5 +238,18 @@ final class BackupImportPlannerTest extends TestCase {
 		$plan = $this->planner->plan($backup, [], $existing, []);
 
 		$this->assertSame([], $this->planner->duplicateGroups($backup, $plan, [], $existing));
+	}
+
+	public function testAnUpdateFollowsItsBooking(): void {
+		$update = static fn (int $id, int $bookingId): BackupUpdate
+			=> new BackupUpdate($id, $bookingId, '<b@x>', '2026-11-05T10:00:00', [], 'pending', null, null, null, null);
+		$backup = new BackupContents('1.21.0', '2026-11-05T10:00:00', true, [], [$this->booking(5), $this->booking(6, 'train')], [], [$update(1, 5), $update(2, 6), $update(3, 6)]);
+		$ids = static fn (array $updates): array => array_map(static fn (BackupUpdate $u): int => $u->id, $updates);
+
+		$this->assertSame([1, 2, 3], $ids($this->planner->plan($backup, [], [], [])->updates));
+
+		$plan = $this->planner->plan($backup, [], [new ExistingBooking(50, 'flight', '<a@x>', null)], []);
+		$this->assertSame([2, 3], $ids($plan->updates));
+		$this->assertCount(1, $plan->skipped, 'only the booking is listed');
 	}
 }

@@ -6,6 +6,7 @@ namespace Service;
 
 use OCA\TravelManager\Db\Booking;
 use OCA\TravelManager\Db\BookingMapper;
+use OCA\TravelManager\Db\BookingUpdateMapper;
 use OCA\TravelManager\Db\TripMapper;
 use OCA\TravelManager\Service\BookingMatcher;
 use OCA\TravelManager\Service\BookingService;
@@ -28,6 +29,7 @@ use PHPUnit\Framework\TestCase;
  */
 final class BookingServiceTest extends TestCase {
 	private BookingMapper&MockObject $bookingMapper;
+	private BookingUpdateMapper&MockObject $updateMapper;
 	private IDBConnection&MockObject $db;
 	private BookingService $service;
 
@@ -45,10 +47,12 @@ final class BookingServiceTest extends TestCase {
 		$time = $this->createMock(ITimeFactory::class);
 		$time->method('getDateTime')->willReturn(new \DateTime());
 		$this->db = $this->createMock(IDBConnection::class);
+		$this->updateMapper = $this->createMock(BookingUpdateMapper::class);
 
 		$this->service = new BookingService(
 			$this->bookingMapper,
 			$this->createMock(TripMapper::class),
+			$this->updateMapper,
 			new BookingMatcher(),
 			$this->db,
 			$time,
@@ -478,6 +482,26 @@ final class BookingServiceTest extends TestCase {
 		$this->db->expects($this->once())->method('commit');
 
 		$this->service->purge('alice', 12);
+	}
+
+	public function testDeletingABookingForGoodTakesItsUpdatesWithItInOneTransaction(): void {
+		$steps = [];
+		$this->bookingMapper->method('find')->with(12, 'alice')->willReturn($this->existing());
+		$this->bookingMapper->method('delete')->willReturnCallback(static function (Booking $booking) use (&$steps): Booking {
+			$steps[] = 'booking';
+			return $booking;
+		});
+		$this->updateMapper->expects($this->once())->method('deleteForBooking')->with('alice', 12)
+			->willReturnCallback(static function () use (&$steps): void {
+				$steps[] = 'updates';
+			});
+		$this->db->method('commit')->willReturnCallback(static function () use (&$steps): void {
+			$steps[] = 'commit';
+		});
+
+		$this->service->purge('alice', 12);
+
+		$this->assertSame(['booking', 'updates', 'commit'], $steps);
 	}
 
 	public function testAConfirmationNumberReusedAsAReferenceIsTheSameBooking(): void {

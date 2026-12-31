@@ -6,6 +6,8 @@ namespace Service;
 
 use OCA\TravelManager\Db\Booking;
 use OCA\TravelManager\Db\BookingMapper;
+use OCA\TravelManager\Db\BookingUpdate;
+use OCA\TravelManager\Db\BookingUpdateMapper;
 use OCA\TravelManager\Db\ProcessedMessage;
 use OCA\TravelManager\Db\ProcessedMessageMapper;
 use OCA\TravelManager\Db\TaskMapMapper;
@@ -31,6 +33,7 @@ final class BackupServiceTest extends TestCase {
 	private BookingMapper&MockObject $bookings;
 	private TripMapper&MockObject $trips;
 	private ProcessedMessageMapper&MockObject $messages;
+	private BookingUpdateMapper&MockObject $updates;
 	private TaskMapMapper&MockObject $tasks;
 	private IDBConnection&MockObject $db;
 	private ConfigService&MockObject $config;
@@ -41,6 +44,7 @@ final class BackupServiceTest extends TestCase {
 		$this->bookings = $this->createMock(BookingMapper::class);
 		$this->trips = $this->createMock(TripMapper::class);
 		$this->messages = $this->createMock(ProcessedMessageMapper::class);
+		$this->updates = $this->createMock(BookingUpdateMapper::class);
 		$this->tasks = $this->createMock(TaskMapMapper::class);
 		$this->db = $this->createMock(IDBConnection::class);
 		$this->config = $this->createMock(ConfigService::class);
@@ -54,6 +58,7 @@ final class BackupServiceTest extends TestCase {
 			$this->bookings,
 			$this->trips,
 			$this->messages,
+			$this->updates,
 			$this->tasks,
 			new BackupFormat(),
 			new BackupImportPlanner(),
@@ -92,6 +97,21 @@ final class BackupServiceTest extends TestCase {
 		return $booking;
 	}
 
+	private function storedUpdate(): BookingUpdate {
+		$update = new BookingUpdate();
+		$update->setId(5);
+		$update->setUserId('alice');
+		$update->setBookingId(42);
+		$update->setSourceMessageId('<b@x>');
+		$update->setSentAt(new \DateTime('2026-02-01T09:00:00'));
+		$update->setExtracted('[{"status":"changed","details":{"segments":[{"cancelled":true}]}}]');
+		$update->setState('applied');
+		$update->setChanges('[{"kind":"field","path":"provider","before":null,"after":"KLM"}]');
+		$update->setCreatedAt(new \DateTime('2026-02-01T09:05:00'));
+		$update->setDecidedAt(new \DateTime('2026-02-02T10:00:00'));
+		return $update;
+	}
+
 	private function storedTrip(): Trip {
 		$trip = new Trip();
 		$trip->setId(7);
@@ -104,6 +124,7 @@ final class BackupServiceTest extends TestCase {
 		$this->trips->method('findAllOldestFirst')->willReturn([$this->storedTrip()]);
 		$this->bookings->method('findAllOldestFirst')->willReturn([$this->storedBooking()]);
 		$this->messages->method('findAllOldestFirst')->willReturn([$this->storedMessage()]);
+		$this->updates->method('findAllOldestFirst')->willReturn([$this->storedUpdate()]);
 	}
 
 	/** Hand out ids as an insert would. */
@@ -116,6 +137,7 @@ final class BackupServiceTest extends TestCase {
 		$this->trips->method('insert')->willReturnCallback($assign);
 		$this->bookings->method('insert')->willReturnCallback($assign);
 		$this->messages->method('insert')->willReturnCallback($assign);
+		$this->updates->method('insert')->willReturnCallback($assign);
 	}
 
 	public function testAnExportIsAFileWeWouldAccept(): void {
@@ -141,7 +163,7 @@ final class BackupServiceTest extends TestCase {
 		$this->storeEverything();
 		$file = json_decode($this->service->export('alice', true), true, 512, JSON_THROW_ON_ERROR);
 
-		foreach ([[Trip::class, 'trips'], [Booking::class, 'bookings'], [ProcessedMessage::class, 'messages']] as [$entity, $section]) {
+		foreach ([[Trip::class, 'trips'], [Booking::class, 'bookings'], [ProcessedMessage::class, 'messages'], [BookingUpdate::class, 'updates']] as [$entity, $section]) {
 			foreach ((new \ReflectionClass($entity))->getProperties(\ReflectionProperty::IS_PROTECTED) as $property) {
 				if ($property->getDeclaringClass()->getName() === $entity && $property->getName() !== 'userId') {
 					$this->assertArrayHasKey($property->getName(), $file[$section][0], $section);
@@ -169,6 +191,35 @@ final class BackupServiceTest extends TestCase {
 		$this->assertSame('<a@x>', $parsed->messages[0]->messageId);
 	}
 
+	/** Or the export would be a file that no import accepts. */
+	public function testAnUpdateWithoutItsBookingOrWithDamagedJsonStillGivesAValidFile(): void {
+		$this->trips->method('findAllOldestFirst')->willReturn([$this->storedTrip()]);
+		$this->bookings->method('findAllOldestFirst')->willReturn([$this->storedBooking()]);
+		$orphan = $this->storedUpdate();
+		$orphan->setBookingId(43);
+		$damaged = $this->storedUpdate();
+		$damaged->setExtracted('[{"status":');
+		$damaged->setChanges('["x"]');
+		$this->updates->method('findAllOldestFirst')->willReturn([$orphan, $damaged]);
+
+		$updates = (new BackupFormat())->parse($this->service->export('alice', true))->updates;
+
+		$this->assertCount(1, $updates);
+		$this->assertSame([], $updates[0]->extracted);
+		$this->assertSame([], $updates[0]->changes);
+	}
+
+	public function testUpdatesOfABookingThatIsAlreadyHereAreNotWritten(): void {
+		$this->storeEverything();
+		$json = $this->service->export('alice', true);
+		$this->updates->expects($this->never())->method('insert');
+
+		$report = $this->service->import('alice', $json, false);
+
+		$this->assertSame(1, $report['inFile']['updates']);
+		$this->assertSame(0, $report['imported']['updates']);
+	}
+
 	public function testABadFileNeverReachesTheDatabase(): void {
 		$this->db->expects($this->never())->method('beginTransaction');
 		$this->bookings->expects($this->never())->method('deleteAllForUser');
@@ -190,6 +241,7 @@ final class BackupServiceTest extends TestCase {
 		$this->trips->expects($this->once())->method('deleteAllForUser')->with('alice');
 		$this->messages->expects($this->once())->method('deleteAllForUser')->with('alice');
 		$this->tasks->expects($this->once())->method('deleteAllForUser')->with('alice');
+		$this->updates->expects($this->once())->method('deleteAllForUser')->with('alice');
 		// Mail the backup does not have must be read again.
 		$this->config->expects($this->once())->method('resetCursor')->with('alice');
 
@@ -218,6 +270,7 @@ final class BackupServiceTest extends TestCase {
 		$this->trips->expects($this->never())->method('deleteAllForUser');
 		$this->messages->expects($this->never())->method('deleteAllForUser');
 		$this->tasks->expects($this->never())->method('deleteAllForUser');
+		$this->updates->expects($this->never())->method('deleteAllForUser');
 		$this->config->expects($this->never())->method('resetCursor');
 
 		$this->service->import('bob', $json, false);
@@ -243,15 +296,33 @@ final class BackupServiceTest extends TestCase {
 			return $message;
 		});
 
+		$updates = [];
+		$this->updates->method('insert')->willReturnCallback(static function (BookingUpdate $update) use (&$updates) {
+			$update->setId(800);
+			$updates[] = $update;
+			return $update;
+		});
+
 		$report = $this->service->import('bob', $json, false);
 
+		$stored = $this->storedUpdate();
+		$this->assertSame('bob', $updates[0]->getUserId());
+		$this->assertSame(600, $updates[0]->getBookingId());
+		$this->assertSame('<b@x>', $updates[0]->getSourceMessageId());
+		$this->assertEquals($stored->getSentAt(), $updates[0]->getSentAt());
+		$this->assertSame($stored->getExtracted(), $updates[0]->getExtracted());
+		$this->assertSame('applied', $updates[0]->getState());
+		$this->assertNull($updates[0]->getReason());
+		$this->assertSame($stored->getChanges(), $updates[0]->getChanges());
+		$this->assertEquals($stored->getCreatedAt(), $updates[0]->getCreatedAt());
+		$this->assertEquals($stored->getDecidedAt(), $updates[0]->getDecidedAt());
 		$this->assertSame('bob', $bookings[0]->getUserId());
 		$this->assertSame(500, $bookings[0]->getTripId());
 		$this->assertSame('2026-07-25 08:35:00', $bookings[0]->getStartDate()?->format('Y-m-d H:i:s'));
 		$this->assertSame('bob', $messages[0]->getUserId());
 		$this->assertSame('600', $messages[0]->getRelatedBookingIds());
 		$this->assertSame('repaired_json', $messages[0]->getIssueReasons());
-		$this->assertSame(['trips' => 1, 'bookings' => 1, 'messages' => 1], $report['imported']);
+		$this->assertSame(['trips' => 1, 'bookings' => 1, 'messages' => 1, 'updates' => 1], $report['imported']);
 	}
 
 	public function testRelatedIdsThatOutgrowTheColumnAreCutNotFatal(): void {
@@ -310,8 +381,8 @@ final class BackupServiceTest extends TestCase {
 
 		$report = $this->service->preview('bob', $json, false);
 
-		$this->assertSame(['trips' => 1, 'bookings' => 1, 'messages' => 1], $report['imported']);
-		$this->assertSame(['trips' => 0, 'bookings' => 0, 'messages' => 0], $report['existing']);
+		$this->assertSame(['trips' => 1, 'bookings' => 1, 'messages' => 1, 'updates' => 1], $report['imported']);
+		$this->assertSame(['trips' => 0, 'bookings' => 0, 'messages' => 0, 'updates' => 0], $report['existing']);
 	}
 
 	public function testAPreviewOfReplaceIgnoresWhatIsThereButCountsIt(): void {
@@ -319,15 +390,17 @@ final class BackupServiceTest extends TestCase {
 		$this->bookings->method('findAllOldestFirst')->willReturn([$this->storedBooking()]);
 		$this->messages->method('findAllOldestFirst')->willReturn([$this->storedMessage()]);
 		$this->messages->method('findIdsByMessageId')->willReturn(['<a@x>' => 3]);
+		$this->updates->method('findAllOldestFirst')->willReturn([$this->storedUpdate()]);
+		$this->updates->method('countForUser')->willReturn(1);
 		$json = $this->service->export('alice', true);
 
 		$replacing = $this->service->preview('alice', $json, true);
 		$merging = $this->service->preview('alice', $json, false);
 
-		$this->assertSame(['trips' => 1, 'bookings' => 1, 'messages' => 1], $replacing['existing']);
-		$this->assertSame(['trips' => 1, 'bookings' => 1, 'messages' => 1], $replacing['imported']);
+		$this->assertSame(['trips' => 1, 'bookings' => 1, 'messages' => 1, 'updates' => 1], $replacing['existing']);
+		$this->assertSame(['trips' => 1, 'bookings' => 1, 'messages' => 1, 'updates' => 1], $replacing['imported']);
 		$this->assertSame([], $replacing['skipped']);
-		$this->assertSame(['trips' => 0, 'bookings' => 0, 'messages' => 0], $merging['imported']);
+		$this->assertSame(['trips' => 0, 'bookings' => 0, 'messages' => 0, 'updates' => 0], $merging['imported']);
 		$this->assertCount(3, $merging['skipped']);
 	}
 
@@ -336,6 +409,7 @@ final class BackupServiceTest extends TestCase {
 		$this->trips->method('findAllOldestFirst')->willReturnOnConsecutiveCalls([$this->storedTrip()], [], [], [], []);
 		$this->bookings->method('findAllOldestFirst')->willReturnOnConsecutiveCalls([$this->storedBooking()], [], [], [], []);
 		$this->messages->method('findAllOldestFirst')->willReturn([$this->storedMessage()]);
+		$this->updates->method('findAllOldestFirst')->willReturn([$this->storedUpdate()]);
 		return $this->service->export('alice', true);
 	}
 }

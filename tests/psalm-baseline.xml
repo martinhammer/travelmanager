@@ -20,6 +20,25 @@
       <code><![CDATA[__construct]]></code>
     </PossiblyUnusedMethod>
   </file>
+  <file src="lib/Db/BookingUpdate.php">
+    <PossiblyUnusedProperty>
+      <code><![CDATA[$bookingId]]></code>
+      <code><![CDATA[$changes]]></code>
+      <code><![CDATA[$createdAt]]></code>
+      <code><![CDATA[$decidedAt]]></code>
+      <code><![CDATA[$extracted]]></code>
+      <code><![CDATA[$reason]]></code>
+      <code><![CDATA[$sentAt]]></code>
+      <code><![CDATA[$sourceMessageId]]></code>
+      <code><![CDATA[$state]]></code>
+      <code><![CDATA[$userId]]></code>
+    </PossiblyUnusedProperty>
+  </file>
+  <file src="lib/Db/BookingUpdateMapper.php">
+    <PossiblyUnusedMethod>
+      <code><![CDATA[__construct]]></code>
+    </PossiblyUnusedMethod>
+  </file>
   <file src="lib/Db/IngestionLog.php">
     <PossiblyUnusedProperty>
       <code><![CDATA[$userId]]></code>
@@ -189,6 +208,11 @@
   <file src="lib/Migration/Version2700Date20261220000000.php">
     <UnusedClass>
       <code><![CDATA[Version2700Date20261220000000]]></code>
+    </UnusedClass>
+  </file>
+  <file src="lib/Migration/Version2800Date20261231000000.php">
+    <UnusedClass>
+      <code><![CDATA[Version2800Date20261231000000]]></code>
     </UnusedClass>
   </file>
   <file src="lib/Service/AttachmentService.php">

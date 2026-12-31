@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Service;
 
 use OCA\TravelManager\Db\BookingMapper;
+use OCA\TravelManager\Db\BookingUpdateMapper;
 use OCA\TravelManager\Db\ProcessedMessageMapper;
 use OCA\TravelManager\Db\TaskMapMapper;
 use OCA\TravelManager\Service\ConfigService;
@@ -26,8 +27,12 @@ final class MaintenanceServiceTest extends TestCase {
 			$steps[] = 'reset';
 		});
 
+		$updates = $this->createMock(BookingUpdateMapper::class);
+		$updates->expects($this->once())->method('deleteAllForUser')->with('alice');
+
 		(new MaintenanceService(
 			$this->createMock(BookingMapper::class),
+			$updates,
 			$this->createMock(ProcessedMessageMapper::class),
 			$this->createMock(TaskMapMapper::class),
 			$this->createMock(IngestionLogger::class),

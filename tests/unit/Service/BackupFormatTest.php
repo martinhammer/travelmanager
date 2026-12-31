@@ -84,6 +84,25 @@ final class BackupFormatTest extends TestCase {
 		];
 	}
 
+	/** @return array<string, mixed> */
+	private static function withUpdates(array $backup): array {
+		$backup['formatVersion'] = 3;
+		$update = [
+			'id' => 9,
+			'bookingId' => 42,
+			'sourceMessageId' => '<b@x>',
+			'sentAt' => '2026-02-01T09:00:00',
+			'extracted' => [['status' => 'changed', 'details' => ['segments' => []]]],
+			'state' => 'applied',
+			'reason' => null,
+			'changes' => [['kind' => 'field', 'path' => 'provider', 'before' => null, 'after' => 'KLM']],
+			'createdAt' => '2026-02-01T09:05:00',
+			'decidedAt' => '2026-02-02T09:05:00',
+		];
+		$backup['updates'] = [$update, ['id' => 4, 'state' => 'rejected', 'reason' => 'replaced', 'changes' => null] + $update];
+		return $backup;
+	}
+
 	/**
 	 * @param array<string, mixed> $backup
 	 */
@@ -202,6 +221,33 @@ final class BackupFormatTest extends TestCase {
 		$backup['messages'][0]['subject'] = "Your\u{0}flight";
 
 		$this->assertSame('Yourflight', $this->format->parse($this->encode($backup))->messages[0]->subject);
+	}
+
+	public function testUpdatesAreReadOldestFirst(): void {
+		$updates = $this->format->parse($this->encode(self::withUpdates($this->backup())))->updates;
+
+		$this->assertSame([4, 9], array_map(static fn ($u): int => $u->id, $updates));
+		$this->assertSame('replaced', $updates[0]->reason);
+		$this->assertNull($updates[0]->changes);
+		$this->assertSame(42, $updates[1]->bookingId);
+		$this->assertSame('2026-02-01T09:00:00', $updates[1]->sentAt);
+		$this->assertSame([['status' => 'changed', 'details' => ['segments' => []]]], $updates[1]->extracted);
+		$this->assertSame([['kind' => 'field', 'path' => 'provider', 'before' => null, 'after' => 'KLM']], $updates[1]->changes);
+	}
+
+	public function testFilesOfVersion1And2HaveNoUpdates(): void {
+		foreach ([1, 2] as $version) {
+			$backup = $this->backup();
+			$backup['formatVersion'] = $version;
+			$this->assertSame([], $this->format->parse($this->encode($backup))->updates);
+		}
+	}
+
+	public function testAFollowUpThatMatchedNothingIsAKnownStatus(): void {
+		$backup = $this->backup();
+		$backup['messages'][0]['status'] = 'unmatched';
+
+		$this->assertSame('unmatched', $this->format->parse($this->encode($backup))->messages[0]->status);
 	}
 
 	public function testUnknownFieldsAreIgnored(): void {
@@ -377,6 +423,65 @@ final class BackupFormatTest extends TestCase {
 				$b['messages'][0]['relatedBookingIds'] = ['42'];
 				return $b;
 			}, 'messages[0].relatedBookingIds'],
+			'version 3 without updates' => [static function (array $b) {
+				$b['formatVersion'] = 3;
+				return $b;
+			}, 'updates: expected a list'],
+			'unknown update state' => [static function (array $b) {
+				$b = self::withUpdates($b);
+				$b['updates'][0]['state'] = 'maybe';
+				return $b;
+			}, 'updates[0].state'],
+			'unknown update reason' => [static function (array $b) {
+				$b = self::withUpdates($b);
+				$b['updates'][1]['reason'] = 'whim';
+				return $b;
+			}, 'updates[1].reason'],
+			'a reason on an applied update' => [static function (array $b) {
+				$b = self::withUpdates($b);
+				$b['updates'][0]['reason'] = 'replaced';
+				return $b;
+			}, 'updates[0].reason: only a rejected'],
+			'update of no booking' => [static function (array $b) {
+				$b = self::withUpdates($b);
+				$b['updates'][0]['bookingId'] = 999;
+				return $b;
+			}, 'updates[0].bookingId: no such booking'],
+			'repeated update id' => [static function (array $b) {
+				$b = self::withUpdates($b);
+				$b['updates'][1]['id'] = 9;
+				return $b;
+			}, 'updates[1].id'],
+			'update without a date' => [static function (array $b) {
+				$b = self::withUpdates($b);
+				$b['updates'][0]['sentAt'] = null;
+				return $b;
+			}, 'updates[0].sentAt: missing'],
+			'update without an email' => [static function (array $b) {
+				$b = self::withUpdates($b);
+				$b['updates'][0]['sourceMessageId'] = '';
+				return $b;
+			}, 'updates[0].sourceMessageId'],
+			'update that says nothing' => [static function (array $b) {
+				$b = self::withUpdates($b);
+				unset($b['updates'][0]['extracted']);
+				return $b;
+			}, 'updates[0].extracted: missing'],
+			'extracted is a map' => [static function (array $b) {
+				$b = self::withUpdates($b);
+				$b['updates'][0]['extracted'] = ['status' => 'changed'];
+				return $b;
+			}, 'updates[0].extracted: expected a list'],
+			'changes are text' => [static function (array $b) {
+				$b = self::withUpdates($b);
+				$b['updates'][0]['changes'] = ['x'];
+				return $b;
+			}, 'updates[0].changes: expected a list of objects'],
+			'changes too large' => [static function (array $b) {
+				$b = self::withUpdates($b);
+				$b['updates'][0]['changes'] = [['after' => str_repeat('x', 100001)]];
+				return $b;
+			}, 'updates[0].changes: larger than'],
 		];
 	}
 

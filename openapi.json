@@ -63,7 +63,8 @@
                 "required": [
                     "trips",
                     "bookings",
-                    "messages"
+                    "messages",
+                    "updates"
                 ],
                 "properties": {
                     "trips": {
@@ -75,6 +76,10 @@
                         "format": "int64"
                     },
                     "messages": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "updates": {
                         "type": "integer",
                         "format": "int64"
                     }

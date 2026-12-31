@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { BackupReport, BackupSkip } from '../../src/api'
-import { backupFileName, exportedAtDate, importReportFileName, importReportText, nothingToImport, refusalMessage, skipRoute } from '../../src/backup'
+import { backupFileName, exportedAtDate, importReportFileName, importReportText, nothingToImport, refusalMessage, skipRoute, updatesSkipped } from '../../src/backup'
 
 const report = (imported: Partial<BackupReport['imported']>): BackupReport => ({
 	appVersion: '1.18.0',
 	exportedAt: '2026-11-05T10:00:00',
 	includesEmailText: true,
-	inFile: { trips: 1, bookings: 1, messages: 1 },
-	existing: { trips: 0, bookings: 0, messages: 0 },
-	imported: { trips: 0, bookings: 0, messages: 0, ...imported },
+	inFile: { trips: 1, bookings: 1, messages: 1, updates: 2 },
+	existing: { trips: 0, bookings: 0, messages: 0, updates: 0 },
+	imported: { trips: 0, bookings: 0, messages: 0, updates: 0, ...imported },
 	requeued: 0,
 	skipped: [],
 })
@@ -94,6 +94,13 @@ describe('refusalMessage', () => {
 	it('copes with a failure that never reached the server', () => {
 		expect(refusalMessage(new Error('Network Error'))).toBeNull()
 		expect(refusalMessage(failure(400, ''))).toBeNull()
+	})
+})
+
+describe('updatesSkipped', () => {
+	it('counts the updates in the file that were not written', () => {
+		expect(updatesSkipped(report({ updates: 2 }))).toBe(0)
+		expect(updatesSkipped(report({}))).toBe(2)
 	})
 })
 

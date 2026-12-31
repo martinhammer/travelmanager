@@ -6,6 +6,7 @@ namespace OCA\TravelManager\Service;
 
 use OCA\TravelManager\Service\Dto\BackupBooking;
 use OCA\TravelManager\Service\Dto\BackupContents;
+use OCA\TravelManager\Service\Dto\BackupUpdate;
 use OCA\TravelManager\Service\Dto\ExistingBooking;
 use OCA\TravelManager\Service\Dto\ImportPlan;
 use OCA\TravelManager\Service\Dto\ImportSkip;
@@ -79,7 +80,16 @@ class BackupImportPlanner {
 			}
 		}
 
-		return new ImportPlan($trips, $tripMatches, $bookings, $bookingMatches, $messages, $skipped);
+		// Where an existing booking wins, its own updates win too. The file's hold
+		// values of the booking that was not written: undoing one would put those
+		// back into another. They are counted in the report but not listed, since
+		// the booking they went with already is.
+		$updates = array_values(array_filter(
+			$backup->updates,
+			static fn (BackupUpdate $update): bool => !isset($bookingMatches[$update->bookingId]),
+		));
+
+		return new ImportPlan($trips, $tripMatches, $bookings, $bookingMatches, $messages, $skipped, $updates);
 	}
 
 	/**
