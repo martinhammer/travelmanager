@@ -8,6 +8,7 @@ use OCA\TravelManager\Exception\ExtractionException;
 use OCA\TravelManager\Service\Dto\ExtractedBooking;
 use OCA\TravelManager\Service\Dto\ExtractionIssue;
 use OCA\TravelManager\Service\Dto\ExtractionResult;
+use OCA\TravelManager\Service\Dto\UndatedBooking;
 
 /**
  * Pure, dependency-free extraction core: builds the LLM prompt and parses /
@@ -48,6 +49,11 @@ class ExtractionService {
 		'Y-m-d H:i',
 		'Y-m-d',
 	];
+
+	public function __construct(
+		private BookingMatcher $matcher = new BookingMatcher(),
+	) {
+	}
 
 	/**
 	 * Build the instruction prompt for core:text2text. The model must return
@@ -94,14 +100,15 @@ DETAILS when type = "flight":
     "flightNumber": "string | null",
     "origin": "airport/city | null",
     "destination": "airport/city | null",
-    "departureLocal": "YYYY-MM-DDTHH:MM:SS",
+    "departureLocal": "YYYY-MM-DDTHH:MM:SS | null",
     "departureTimezone": "IANA name | null",
     "arrivalLocal": "YYYY-MM-DDTHH:MM:SS | null",
     "arrivalTimezone": "IANA name | null",
     "cabinClass": "string | null",
     "seat": "string | null",
     "terminal": "string | null",
-    "gate": "string | null"
+    "gate": "string | null",
+    "cancelled": "true only when the email says THIS leg is cancelled | null"
   } ]
 }
 
@@ -114,13 +121,14 @@ DETAILS when type = "train" or type = "bus":
     "serviceNumber": "the train or coach service number, e.g. 9567 or KD-74 | null",
     "origin": "station or terminal | null",
     "destination": "station or terminal | null",
-    "departureLocal": "YYYY-MM-DDTHH:MM:SS",
+    "departureLocal": "YYYY-MM-DDTHH:MM:SS | null",
     "departureTimezone": "IANA name | null",
     "arrivalLocal": "YYYY-MM-DDTHH:MM:SS | null",
     "arrivalTimezone": "IANA name | null",
     "fareClass": "e.g. 2nd Class / Standard / Economy | null",
     "seats": [ { "passenger": "name | null", "coach": "coach or carriage | null", "seat": "string | null" } ],
-    "platform": "string | null"
+    "platform": "string | null",
+    "cancelled": "true only when the email says THIS leg is cancelled | null"
   } ]
 }
 
@@ -131,7 +139,7 @@ DETAILS when type = "car_rental":
   "carType": "e.g. Compact - VW Golf or similar | null",
   "carFeatures": [ "automatic", "air conditioning", "unlimited mileage" ],
   "driver": { "name": "string | null" },
-  "pickup":  { "location": "string | null", "local": "YYYY-MM-DDTHH:MM:SS", "timezone": "IANA name | null" },
+  "pickup":  { "location": "string | null", "local": "YYYY-MM-DDTHH:MM:SS | null", "timezone": "IANA name | null" },
   "dropoff": { "location": "string | null", "local": "YYYY-MM-DDTHH:MM:SS | null", "timezone": "IANA name | null" }
 }
 
@@ -139,7 +147,7 @@ DETAILS when type = "accommodation":
 {
   "propertyName": "string | null",
   "address": "string | null",
-  "checkIn":  { "local": "YYYY-MM-DDTHH:MM:SS", "timezone": "IANA name | null" },
+  "checkIn":  { "local": "YYYY-MM-DDTHH:MM:SS | null", "timezone": "IANA name | null" },
   "checkOut": { "local": "YYYY-MM-DDTHH:MM:SS | null", "timezone": "IANA name | null" },
   "roomType": "string | null",
   "board": "e.g. room only / breakfast / half board | null",
@@ -214,7 +222,16 @@ JSON;
 			// Observed: "Class: Q" became cabinClass "Economy", and in other runs "Q".
 			'Give cabinClass only when the document names the cabin (Economy, Premium Economy, Business, First). A fare or '
 				. 'booking class letter such as "Class: Q" is not a cabin: leave cabinClass null.',
-			'Give every segment a full date AND time. When the email states the journey date once and later legs show only a time, '
+			'status describes the booking as a whole. Use "cancelled" only when ALL of it is cancelled. When only some legs are '
+				. 'cancelled, use "changed" and set "cancelled": true on each of those legs. Use "changed" as well when the email '
+				. 'changes or adds to a booking made earlier. Otherwise use "confirmed".',
+			// A follow-up is matched to the booking by its reference and then read as
+			// "what is new", so a gap is harmless and a guess to fill it is not.
+			'An email that cancels, changes or adds to a booking made earlier often leaves things out. Still return that booking, '
+				. 'with its identifiers and only what the email says. A date the email does not give is null: never guess it.',
+			'When the email gives both an old and a new value, as in "moved from 10:05 to 11:40", return only the new one.',
+			'An offer to buy something, such as a seat, a bag, an upgrade, a hotel or a car, is not part of the booking: leave it out.',
+			'Give every segment a full date AND time whenever the email states them. When the email states the journey date once and later legs show only a time, '
 				. 'use that date, rolling to the next day when a time is earlier than the leg before it.',
 			'An outbound and a return with separate booking references or tickets are two bookings; when one reference covers both, '
 				. 'they are one booking with a segment for each.',
@@ -240,7 +257,8 @@ JSON;
 	 *
 	 * Rejections are reported alongside the survivors rather than swallowed, so
 	 * "this email held no booking" stays distinguishable from "it held one we
-	 * refused" — see ExtractionResult.
+	 * refused" — see ExtractionResult. One refused only for its dates that has a
+	 * reference is neither yet: it may be a follow-up, see UndatedBooking.
 	 *
 	 * @throws ExtractionException when the response is not recoverable JSON
 	 */
@@ -290,6 +308,8 @@ JSON;
 		}
 
 		$bookings = [];
+		/** @var list<UndatedBooking> $undated */
+		$undated = [];
 		foreach ($rawBookings as $rawBooking) {
 			if (!is_array($rawBooking)) {
 				$issues[] = new ExtractionIssue(
@@ -299,18 +319,19 @@ JSON;
 				);
 				continue;
 			}
-			$booking = $this->validateBooking($rawBooking, $issues);
+			$booking = $this->validateBooking($rawBooking, $issues, $undated);
 			if ($booking !== null) {
 				$bookings[] = $booking;
 			}
 		}
-		return new ExtractionResult($bookings, $issues);
+		return new ExtractionResult($bookings, $issues, $undated);
 	}
 
 	/**
 	 * @param ExtractionIssue[] $issues collector for anything rejected or trimmed
+	 * @param list<UndatedBooking> $undated collector for what only lacks its dates
 	 */
-	private function validateBooking(array $raw, array &$issues): ?ExtractedBooking {
+	private function validateBooking(array $raw, array &$issues, array &$undated): ?ExtractedBooking {
 		// Classify: an unrecognised type falls through the match default to null.
 		$type = strtolower($this->nullableString($raw['type'] ?? null) ?? '');
 		$rawDetails = $this->asArray($raw['details'] ?? null);
@@ -328,22 +349,17 @@ JSON;
 
 		$validated = match (true) {
 			in_array($type, self::SEGMENTED_TYPES, true) => $this->validateSegmentedDetails($rawDetails, $type, $label, $issues),
-			$type === 'car_rental' => $this->validateCarRentalDetails($rawDetails, $label, $issues),
-			default => $this->validateAccommodationDetails($rawDetails, $label, $issues),
+			$type === 'car_rental' => $this->validateCarRentalDetails($rawDetails, $label),
+			default => $this->validateAccommodationDetails($rawDetails, $label),
 		};
-
-		// Anti-hallucination: a booking without its anchoring date(s) is dropped.
-		if ($validated === null) {
-			return null;
-		}
-		[$details, $startDate, $endDate] = $validated;
+		[$details, $followUpDetails, $startDate, $endDate, $refusal] = $validated;
 
 		$status = strtolower($this->nullableString($raw['status'] ?? null) ?? 'confirmed');
 		if (!in_array($status, self::ALLOWED_STATUSES, true)) {
 			$status = 'confirmed';
 		}
 
-		return new ExtractedBooking(
+		$booking = new ExtractedBooking(
 			$type,
 			$this->nullableString($raw['provider'] ?? null),
 			$this->identifier($raw['booking_reference'] ?? null),
@@ -354,7 +370,20 @@ JSON;
 			$startDate,
 			$endDate,
 			$this->nullableFloat($raw['confidence'] ?? null),
+			$followUpDetails,
 		);
+		if ($refusal === null) {
+			return $booking;
+		}
+
+		// Anti-hallucination: a booking without its anchoring date(s) is dropped,
+		// unless its reference may still lead to one the user has.
+		if ($this->matcher->identifierSet($booking->bookingReference, $booking->confirmationNumber) === []) {
+			$issues[] = $refusal;
+		} else {
+			$undated[] = new UndatedBooking($booking, $refusal);
+		}
+		return null;
 	}
 
 	/**
@@ -367,11 +396,12 @@ JSON;
 	 *
 	 * @param array<array-key, mixed> $details
 	 * @param string $noun the booking type, used to word any issue raised
-	 * @param ExtractionIssue[] $issues
-	 * @return array{0: array<array-key, mixed>, 1: ?string, 2: ?string}|null
+	 * @param ExtractionIssue[] $issues collector for lost legs
+	 * @return array{0: array<array-key, mixed>, 1: array<array-key, mixed>, 2: ?string, 3: ?string, 4: ?ExtractionIssue} details, what a follow-up said, start, end, and why it cannot be stored
 	 */
-	private function validateSegmentedDetails(array $details, string $noun, string $label, array &$issues): ?array {
+	private function validateSegmentedDetails(array $details, string $noun, string $label, array &$issues): array {
 		$segments = [];
+		$followUp = [];
 		$departures = [];
 		$arrivals = [];
 		/** @var list<string> $unusable what each rejected segment offered, for the issue text */
@@ -385,17 +415,24 @@ JSON;
 				$unusable[] = 'an entry that was not an object';
 				continue;
 			}
+			$offered = $this->rawValue($rawSegment['departureLocal'] ?? null);
 			$departure = $this->normalizeDate($rawSegment['departureLocal'] ?? null);
-			if ($departure === null) {
-				// A leg without a valid departure time is not usable.
-				$unusable[] = $this->rawValue($rawSegment['departureLocal'] ?? null);
-				continue;
-			}
 			$rawSegment['departureLocal'] = $departure;
 			$arrival = $this->normalizeDate($rawSegment['arrivalLocal'] ?? null);
 			$rawSegment['arrivalLocal'] = $arrival;
 			$rawSegment = $this->numbersAsStrings($rawSegment, ['flightNumber', 'serviceNumber']);
+			$rawSegment = $this->cancelledFlag($rawSegment);
+			if ($departure === null) {
+				// Not a leg to store, but a follow-up may well name one by its
+				// number alone: "seat 14C on SK123".
+				$unusable[] = $offered;
+				if ($this->isRecognisable($rawSegment)) {
+					$followUp[] = $rawSegment;
+				}
+				continue;
+			}
 			$segments[] = $rawSegment;
+			$followUp[] = $rawSegment;
 			$departures[] = $departure;
 			if ($arrival !== null) {
 				$arrivals[] = $arrival;
@@ -405,20 +442,20 @@ JSON;
 		// What the rejected legs carried is what the prompt gets tuned against,
 		// as the car and hotel issues already quote theirs.
 		$got = $unusable === [] ? '' : ' (got ' . implode(', ', $unusable) . ')';
+		$refusal = null;
 		if ($segments === []) {
-			$issues[] = new ExtractionIssue(
+			$refusal = new ExtractionIssue(
 				ExtractionIssue::REASON_MISSING_DEPARTURE,
 				$label . ': ' . $noun . ' dropped — ' . ($seen === 0
 					? 'details contained no segments'
 					: 'none of its ' . $seen . ' segment(s) had a parseable departureLocal' . $got),
 				true,
 			);
-			return null;
 		}
 
 		// The booking survives, but silently losing a leg would misreport the trip.
 		$lost = $seen - count($segments);
-		if ($lost > 0) {
+		if ($lost > 0 && $refusal === null) {
 			$issues[] = new ExtractionIssue(
 				ExtractionIssue::REASON_PARTIAL_SEGMENTS,
 				$label . ': kept ' . count($segments) . ' of ' . $seen
@@ -427,7 +464,6 @@ JSON;
 			);
 		}
 
-		$details['segments'] = $segments;
 		if (isset($details['passengers']) && is_array($details['passengers'])) {
 			$details['passengers'] = array_map(
 				fn (mixed $passenger): mixed => is_array($passenger) ? $this->numbersAsStrings($passenger, ['ticketNumber']) : $passenger,
@@ -437,7 +473,41 @@ JSON;
 		// The journey starts at its first departure. An arrival can only end it:
 		// a date-only arrival reads as midnight, so letting arrivals into the
 		// start made a 22:00 departure begin at 00:00 the same day.
-		return [$details, $this->minDate($departures), $this->maxDate([...$departures, ...$arrivals])];
+		return [
+			array_replace($details, ['segments' => $segments]),
+			array_replace($details, ['segments' => $followUp]),
+			$this->minDate($departures),
+			$this->maxDate([...$departures, ...$arrivals]),
+			$refusal,
+		];
+	}
+
+	/**
+	 * Whether a leg says enough to tell which one it is.
+	 *
+	 * @param array<array-key, mixed> $segment
+	 */
+	private function isRecognisable(array $segment): bool {
+		return $this->nullableString($segment['flightNumber'] ?? null) !== null
+			|| $this->nullableString($segment['serviceNumber'] ?? null) !== null
+			|| ($this->nullableString($segment['origin'] ?? null) !== null && $this->nullableString($segment['destination'] ?? null) !== null);
+	}
+
+	/**
+	 * `cancelled` as true or not there at all. Anything but a plain yes is left out:
+	 * a leg wrongly shown as running is noticed sooner than one wrongly struck out.
+	 *
+	 * @param array<array-key, mixed> $segment
+	 * @return array<array-key, mixed>
+	 */
+	private function cancelledFlag(array $segment): array {
+		$isCancelled = in_array($segment['cancelled'] ?? null, [true, 1], true)
+			|| in_array(strtolower($this->nullableString($segment['cancelled'] ?? null) ?? ''), ['true', '1'], true);
+		unset($segment['cancelled']);
+		if ($isCancelled) {
+			$segment['cancelled'] = true;
+		}
+		return $segment;
 	}
 
 	/**
@@ -467,20 +537,19 @@ JSON;
 
 	/**
 	 * @param array<array-key, mixed> $details
-	 * @param ExtractionIssue[] $issues
-	 * @return array{0: array<array-key, mixed>, 1: ?string, 2: ?string}|null
+	 * @return array{0: array<array-key, mixed>, 1: array<array-key, mixed>, 2: ?string, 3: ?string, 4: ?ExtractionIssue} as validateSegmentedDetails()
 	 */
-	private function validateCarRentalDetails(array $details, string $label, array &$issues): ?array {
+	private function validateCarRentalDetails(array $details, string $label): array {
 		$pickup = $this->asArray($details['pickup'] ?? null);
 		$pickupLocal = $this->normalizeDate($pickup['local'] ?? null);
+		$refusal = null;
 		if ($pickupLocal === null) {
-			$issues[] = new ExtractionIssue(
+			$refusal = new ExtractionIssue(
 				ExtractionIssue::REASON_MISSING_PICKUP,
 				$label . ': car rental dropped — pickup.local was missing or unparseable'
 					. $this->quoteRaw($pickup['local'] ?? null),
 				true,
 			);
-			return null;
 		}
 		$pickup['local'] = $pickupLocal;
 		$details['pickup'] = $pickup;
@@ -490,25 +559,24 @@ JSON;
 		$dropoff['local'] = $dropoffLocal;
 		$details['dropoff'] = $dropoff;
 
-		return [$details, $pickupLocal, $dropoffLocal ?? $pickupLocal];
+		return [$details, $details, $pickupLocal, $dropoffLocal ?? $pickupLocal, $refusal];
 	}
 
 	/**
 	 * @param array<array-key, mixed> $details
-	 * @param ExtractionIssue[] $issues
-	 * @return array{0: array<array-key, mixed>, 1: ?string, 2: ?string}|null
+	 * @return array{0: array<array-key, mixed>, 1: array<array-key, mixed>, 2: ?string, 3: ?string, 4: ?ExtractionIssue} as validateSegmentedDetails()
 	 */
-	private function validateAccommodationDetails(array $details, string $label, array &$issues): ?array {
+	private function validateAccommodationDetails(array $details, string $label): array {
 		$checkIn = $this->asArray($details['checkIn'] ?? null);
 		$checkInLocal = $this->normalizeDate($checkIn['local'] ?? null);
+		$refusal = null;
 		if ($checkInLocal === null) {
-			$issues[] = new ExtractionIssue(
+			$refusal = new ExtractionIssue(
 				ExtractionIssue::REASON_MISSING_CHECKIN,
 				$label . ': accommodation dropped — checkIn.local was missing or unparseable'
 					. $this->quoteRaw($checkIn['local'] ?? null),
 				true,
 			);
-			return null;
 		}
 		$checkIn['local'] = $checkInLocal;
 		$details['checkIn'] = $checkIn;
@@ -518,7 +586,7 @@ JSON;
 		$checkOut['local'] = $checkOutLocal;
 		$details['checkOut'] = $checkOut;
 
-		return [$details, $checkInLocal, $checkOutLocal ?? $checkInLocal];
+		return [$details, $details, $checkInLocal, $checkOutLocal ?? $checkInLocal, $refusal];
 	}
 
 	/**

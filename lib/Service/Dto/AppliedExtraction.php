@@ -21,10 +21,17 @@ class AppliedExtraction {
 	 *                                      relates to — whether it was suppressed
 	 *                                      as a duplicate or stored and flagged as
 	 *                                      a possible one
+	 * @param list<ExtractionIssue> $issues undated bookings that matched nothing and were
+	 *                                      no follow-up: the app could not read them
+	 * @param list<string> $unmatched one line per follow-up whose booking was not found.
+	 *                                Not an issue: the email was read, and a retry
+	 *                                helps once the original has been
 	 */
 	public function __construct(
 		public readonly int $created,
 		public readonly array $related = [],
+		public readonly array $issues = [],
+		public readonly array $unmatched = [],
 	) {
 	}
 

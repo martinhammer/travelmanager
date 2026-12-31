@@ -159,7 +159,9 @@ const headerFields = computed<Field[]>(() => {
 	if (message.value !== null) {
 		return [
 			field(t('travelmanager', 'From'), message.value.sender),
-			field(t('travelmanager', 'Status'), messageStatusLabel(message.value.status)),
+			field(t('travelmanager', 'Status'), message.value.status === 'unmatched'
+				? t('travelmanager', 'Update rejected · Booking not found')
+				: messageStatusLabel(message.value.status)),
 			field(t('travelmanager', 'Received'), formatTimestamp(message.value.sentAt)),
 			field(t('travelmanager', 'Last processed'), formatTimestamp(message.value.processedAt)),
 			field(t('travelmanager', 'Attempts'), message.value.attempts),

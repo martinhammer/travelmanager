@@ -137,6 +137,13 @@ and would never reach the matcher. *Spec:*
 
 Without dates only rule 1 of the matcher can fire, so the matcher does not change.
 
+*Built:* the pair of booking and issue is `Dto/UndatedBooking`. Its `details` are the
+follow-up details, since the matcher reads names from them; it is never stored. A
+possible match is named in the note, as "may be booking #12, but it is not certain".
+The label, notice, muted row and Discarded filter for `unmatched` came with this step,
+as the status exists from here on; `isDiscarded` and the filter still lack the rejected
+updates of §6.5.
+
 ### 4.3 What is stored
 
 `extracted` holds, per entry the email had for this booking: `status`,

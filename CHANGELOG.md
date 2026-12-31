@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Messages has six: All, Waiting, Problems, Bookings, No booking, Discarded. A
   discarded message is listed under All and Discarded only.
 - An email with no booking in it can be discarded.
+- An email that changes or cancels a booking without giving its dates is now
+  recognised by its reference. If you do not have that booking, the email is listed
+  under Discarded as "Update rejected"; retry it once the original has been read.
+- The model is asked to mark cancelled legs, to leave out what a follow-up email does
+  not say, and to ignore offers to buy something.
 - Message statuses are reworded: "Bookings extracted" is now "New booking", and
   "Rejected" is "Invalid". A booking's "Source email" is now "Message".
 - API: the `filter` values of `GET /api/bookings` are now `all`, `review`, `settled`,

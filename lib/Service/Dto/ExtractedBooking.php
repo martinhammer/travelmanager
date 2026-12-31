@@ -14,7 +14,16 @@ namespace OCA\TravelManager\Service\Dto;
  */
 class ExtractedBooking {
 	/**
+	 * What the email said, for a booking the user may already have: the details with
+	 * the legs kept that have no date. Never stored as a booking.
+	 *
+	 * @var array<array-key, mixed>
+	 */
+	public readonly array $followUpDetails;
+
+	/**
 	 * @param array<array-key, mixed> $details
+	 * @param array<array-key, mixed>|null $followUpDetails null when they are the same
 	 */
 	public function __construct(
 		public readonly string $type,
@@ -27,6 +36,8 @@ class ExtractedBooking {
 		public readonly ?string $startDate = null,
 		public readonly ?string $endDate = null,
 		public readonly ?float $confidence = null,
+		?array $followUpDetails = null,
 	) {
+		$this->followUpDetails = $followUpDetails ?? $details;
 	}
 }

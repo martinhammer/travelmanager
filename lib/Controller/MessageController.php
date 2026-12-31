@@ -48,7 +48,7 @@ class MessageController extends OCSController {
 	/**
 	 * List the messages ingested for the current user, one page at a time
 	 *
-	 * @param string|null $filter Which messages: all (default), or one of five that share them out: waiting (queued or processing), attention (failed or dropped), bookings (processed or related), no_booking, discarded
+	 * @param string|null $filter Which messages: all (default), or one of five that share them out: waiting (queued or processing), attention (failed or dropped), bookings (processed or related), no_booking, discarded (also unmatched)
 	 * @param string|null $sort Order by received (default), processed, attempts, subject, sender or status
 	 * @param string|null $direction asc or desc; dates and attempts default to desc, the rest to asc
 	 * @param int $offset How many messages to skip

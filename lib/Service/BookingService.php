@@ -15,10 +15,12 @@ use OCA\TravelManager\Service\Dto\BookingListQuery;
 use OCA\TravelManager\Service\Dto\BookingMatch;
 use OCA\TravelManager\Service\Dto\BookingSummary;
 use OCA\TravelManager\Service\Dto\ExtractedBooking;
+use OCA\TravelManager\Service\Dto\ExtractionIssue;
 use OCA\TravelManager\Service\Dto\MatchCandidate;
 use OCA\TravelManager\Service\Dto\RelatedBooking;
 use OCA\TravelManager\Service\Dto\TripFacts;
 use OCA\TravelManager\Service\Dto\TripSummary;
+use OCA\TravelManager\Service\Dto\UndatedBooking;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IDBConnection;
@@ -60,9 +62,14 @@ class BookingService {
 	 * A booking that merely *resembles* one is stored and reported: suppressing
 	 * it would be the only irreversible mistake available here.
 	 *
+	 * An undated booking is never stored. It belongs to one the user has, or it is
+	 * reported: as a follow-up that matched nothing when the model called it a
+	 * change or a cancellation, else as a booking that could not be read.
+	 *
 	 * @param ExtractedBooking[] $bookings
+	 * @param list<UndatedBooking> $undated
 	 */
-	public function applyExtraction(string $userId, string $messageId, array $bookings): AppliedExtraction {
+	public function applyExtraction(string $userId, string $messageId, array $bookings, array $undated = []): AppliedExtraction {
 		$created = 0;
 		/** @var list<RelatedBooking> $related */
 		$related = [];
@@ -74,6 +81,10 @@ class BookingService {
 		// can discard is recoverable; a suppressed booking is not.
 		/** @var list<int> $createdIds */
 		$createdIds = [];
+		/** @var list<ExtractionIssue> $issues */
+		$issues = [];
+		/** @var list<string> $unmatched */
+		$unmatched = [];
 		$this->db->beginTransaction();
 		try {
 			foreach ($bookings as $extracted) {
@@ -88,12 +99,22 @@ class BookingService {
 					$related[] = $this->report($match, $extracted);
 				}
 			}
+			foreach ($undated as $entry) {
+				$match = $this->matcher->match($entry->booking, $this->findCandidates($userId, $entry->booking, $createdIds));
+				if ($match !== null && $match->decisive) {
+					$related[] = $this->report($match, $entry->booking);
+				} elseif ($entry->booking->status === 'confirmed') {
+					$issues[] = $entry->issue;
+				} else {
+					$unmatched[] = $this->describeUnmatched($entry->booking, $match);
+				}
+			}
 			$this->db->commit();
 		} catch (\Throwable $e) {
 			$this->db->rollBack();
 			throw $e;
 		}
-		return new AppliedExtraction($created, $related);
+		return new AppliedExtraction($created, $related, $issues, $unmatched);
 	}
 
 	/**
@@ -183,7 +204,7 @@ class BookingService {
 		$booking = new Booking();
 		$booking->setUserId($userId);
 		$booking->setType($extracted->type);
-		$booking->setStatus($extracted->status === 'cancelled' ? Booking::STATUS_CANCELLED : Booking::STATUS_ACTIVE);
+		$booking->setStatus($extracted->status === 'cancelled' || self::isEveryLegCancelled($extracted->details) ? Booking::STATUS_CANCELLED : Booking::STATUS_ACTIVE);
 		$booking->setReviewState(Booking::REVIEW_DRAFT);
 		$booking->setCreatedAt($now);
 		$booking->setUpdatedAt($now);
@@ -202,6 +223,27 @@ class BookingService {
 		$booking->setStartDate($this->toDateTime($extracted->startDate));
 		$booking->setEndDate($this->toDateTime($extracted->endDate));
 		return $this->bookingMapper->insert($booking)->getId();
+	}
+
+	/**
+	 * @param array<array-key, mixed> $details
+	 */
+	private static function isEveryLegCancelled(array $details): bool {
+		$legs = $details['segments'] ?? null;
+		if (!is_array($legs) || $legs === []) {
+			return false;
+		}
+		return array_filter($legs, static fn (mixed $leg): bool => !is_array($leg) || ($leg['cancelled'] ?? null) !== true) === [];
+	}
+
+	/** Says which reference was looked for, as that is what to check the original by. */
+	private function describeUnmatched(ExtractedBooking $extracted, ?BookingMatch $match): string {
+		$line = 'This email ' . ($extracted->status === 'cancelled' ? 'cancels' : 'changes') . ' a booking with reference '
+			. implode(' / ', array_unique(array_filter([$extracted->bookingReference, $extracted->confirmationNumber])));
+		if ($match === null) {
+			return $line . ', and you have none with it.';
+		}
+		return $line . '. That may be booking #' . (string)$match->candidate->id . ', but it is not certain: ' . $match->evidence . '.';
 	}
 
 	private function report(BookingMatch $match, ExtractedBooking $extracted): RelatedBooking {

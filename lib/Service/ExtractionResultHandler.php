@@ -80,7 +80,10 @@ class ExtractionResultHandler {
 			// Set before any branch, like the response above: every outcome carries
 			// the issues that produced it, and the UI branches on these slugs.
 			$this->setIssueReasons($message, $result->reasonSlugs());
-			$applied = $this->bookingService->applyExtraction($userId, $map->getMessageId(), $result->bookings);
+			$applied = $this->bookingService->applyExtraction($userId, $map->getMessageId(), $result->bookings, $result->undated);
+			// Whether an undated booking is a loss was only known once it was looked for.
+			$result = $result->withIssues($applied->issues);
+			$this->setIssueReasons($message, $result->reasonSlugs());
 			// Kept as ids, not only as prose in the notes: this is the link the
 			// Messages view offers to open.
 			$this->setRelatedBookingIds($message, $applied->relatedBookingIds());
@@ -102,6 +105,15 @@ class ExtractionResultHandler {
 				);
 			}
 
+			if ($applied->unmatched !== []) {
+				$this->activityLog->warning(
+					$userId,
+					IngestionLog::STEP_PERSIST,
+					'Task #' . $taskId . ' changes ' . count($applied->unmatched) . ' booking(s) you do not have',
+					implode("\n", $applied->unmatched),
+				);
+			}
+
 			if ($count > 0) {
 				// Issues on an otherwise successful run (a repaired response, a
 				// dropped leg) are still recorded on the row — they are how a
@@ -115,7 +127,7 @@ class ExtractionResultHandler {
 			} elseif ($dropped > 0) {
 				// The model found bookings we then refused: retry-worthy, and the
 				// opposite of "this email had nothing in it".
-				$this->setMessageStatus($message, ProcessedMessage::STATUS_DROPPED, $result->describeIssues());
+				$this->setMessageStatus($message, ProcessedMessage::STATUS_DROPPED, $this->combineNotes($result->describeIssues(), $applied));
 				$this->activityLog->warning(
 					$userId,
 					IngestionLog::STEP_PERSIST,
@@ -128,6 +140,12 @@ class ExtractionResultHandler {
 				$this->setMessageStatus(
 					$message,
 					ProcessedMessage::STATUS_RELATED,
+					$this->combineNotes($result->issues === [] ? null : $result->describeIssues(), $applied),
+				);
+			} elseif ($applied->unmatched !== []) {
+				$this->setMessageStatus(
+					$message,
+					ProcessedMessage::STATUS_UNMATCHED,
 					$this->combineNotes($result->issues === [] ? null : $result->describeIssues(), $applied),
 				);
 			} else {
@@ -323,6 +341,7 @@ class ExtractionResultHandler {
 		$parts = array_filter([
 			$issues,
 			$applied->related === [] ? null : "Related to bookings you already have:\n" . $applied->describeRelated(),
+			$applied->unmatched === [] ? null : implode("\n", $applied->unmatched),
 		]);
 		return $parts === [] ? null : implode("\n\n", $parts);
 	}

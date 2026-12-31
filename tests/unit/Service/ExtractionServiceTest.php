@@ -919,4 +919,89 @@ final class ExtractionServiceTest extends TestCase {
 		$this->assertStringContainsString('valid JSON', $prompt);
 		$this->assertStringContainsString('Close every brace and bracket you open', $prompt);
 	}
+
+	/** @param array<string, mixed> $booking */
+	private function parse(array $booking): \OCA\TravelManager\Service\Dto\ExtractionResult {
+		return $this->service->parseAndValidate(json_encode(['bookings' => [$booking]], JSON_THROW_ON_ERROR));
+	}
+
+	public function testABookingWithoutDatesIsKeptAsideWhenItHasAReference(): void {
+		$cases = [
+			['flight', [], ExtractionIssue::REASON_MISSING_DEPARTURE],
+			['train', ['segments' => [['serviceNumber' => 'IC 540', 'departureLocal' => null]]], ExtractionIssue::REASON_MISSING_DEPARTURE],
+			['car_rental', ['rentalCompany' => 'Fjordbil'], ExtractionIssue::REASON_MISSING_PICKUP],
+			['accommodation', ['propertyName' => 'Hotel Sol'], ExtractionIssue::REASON_MISSING_CHECKIN],
+		];
+		foreach ($cases as [$type, $details, $reason]) {
+			$result = $this->parse(['type' => $type, 'booking_reference' => 'K7QX2M', 'status' => 'cancelled', 'details' => $details]);
+
+			$this->assertSame([], $result->bookings, $type);
+			$this->assertSame([], $result->issues, $type . ': not a loss yet');
+			$this->assertCount(1, $result->undated, $type);
+			$this->assertSame($reason, $result->undated[0]->issue->reason);
+			$this->assertTrue($result->undated[0]->issue->dropped);
+			$this->assertSame('K7QX2M', $result->undated[0]->booking->bookingReference);
+			$this->assertSame('cancelled', $result->undated[0]->booking->status);
+			$this->assertNull($result->undated[0]->booking->startDate);
+		}
+	}
+
+	public function testABookingWithoutDatesOrAUsableReferenceIsStillDropped(): void {
+		// Too short, and a placeholder: neither identifies a booking.
+		foreach ([null, '1234', 'pending'] as $reference) {
+			$result = $this->parse(['type' => 'flight', 'booking_reference' => $reference, 'status' => 'cancelled', 'details' => []]);
+
+			$this->assertSame([], $result->undated);
+			$this->assertSame([ExtractionIssue::REASON_MISSING_DEPARTURE], $result->reasonSlugs());
+			$this->assertSame(1, $result->droppedCount());
+		}
+	}
+
+	public function testAFollowUpKeepsTheLegsThatHaveNoDate(): void {
+		$dated = ['flightNumber' => 'SK123', 'departureLocal' => '2027-03-14T11:40'];
+		$result = $this->parse(['type' => 'flight', 'booking_reference' => 'K7QX2M', 'status' => 'changed', 'details' => [
+			'passengers' => [['name' => 'Ola Nordmann', 'ticketNumber' => 1234567001]],
+			'segments' => [
+				$dated,
+				['flightNumber' => 124, 'departureLocal' => null, 'seat' => '14C'],
+				['origin' => 'OSL', 'destination' => 'BRU', 'departureLocal' => 'tomorrow'],
+				['origin' => 'OSL', 'seat' => '2A'],
+			],
+		]]);
+
+		$booking = $result->bookings[0];
+		$this->assertSame(['SK123'], array_column($booking->details['segments'], 'flightNumber'), 'a stored leg has a date');
+		$legs = $booking->followUpDetails['segments'];
+		$this->assertCount(3, $legs, 'the last one says too little to tell which leg it is');
+		$this->assertSame('2027-03-14T11:40:00', $legs[0]['departureLocal']);
+		$this->assertSame('124', $legs[1]['flightNumber']);
+		$this->assertSame('14C', $legs[1]['seat']);
+		$this->assertNull($legs[2]['departureLocal']);
+		$this->assertSame('1234567001', $booking->followUpDetails['passengers'][0]['ticketNumber']);
+		$this->assertSame([ExtractionIssue::REASON_PARTIAL_SEGMENTS], $result->reasonSlugs());
+	}
+
+	public function testACancelledLegIsMarkedTrueOrNotAtAll(): void {
+		$values = [true, 'true', 1, 'TRUE', '1', false, 'false', 0, null, 'maybe', ['x'], 'true only when'];
+		$legs = array_map(static fn (mixed $value): array => ['departureLocal' => '2027-03-14T10:05:00', 'cancelled' => $value], $values);
+
+		$segments = $this->parse(['type' => 'bus', 'details' => ['segments' => $legs]])->bookings[0]->details['segments'];
+
+		foreach ($segments as $i => $segment) {
+			$this->assertSame($i < 5 ? true : null, $segment['cancelled'] ?? null);
+			$this->assertSame($i < 5, array_key_exists('cancelled', $segment));
+		}
+	}
+
+	public function testBuildPromptAsksForFollowUpsAsTheyAre(): void {
+		$prompt = $this->service->promptTemplate();
+		$this->assertStringContainsString('Use "cancelled" only when ALL of it is cancelled', $prompt);
+		$this->assertStringContainsString('A date the email does not give is null: never guess it', $prompt);
+		$this->assertStringContainsString('return only the new one', $prompt);
+		$this->assertStringContainsString('An offer to buy something', $prompt);
+		$this->assertStringContainsString('full date AND time whenever the email states them', $prompt);
+		$this->assertSame(2, substr_count($prompt, '"cancelled": "true only when the email says THIS leg is cancelled | null"'));
+		// Every date may be null, or the schema contradicts the rule above.
+		$this->assertDoesNotMatchRegularExpression('/"YYYY-MM-DDTHH:MM:SS"/', $prompt);
+	}
 }

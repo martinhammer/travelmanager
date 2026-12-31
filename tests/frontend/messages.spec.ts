@@ -3,6 +3,7 @@ import type { BookingSummary, Message, MessageAttachment, MessageSummary } from 
 import {
 	hasDetails,
 	isDiscardable,
+	isDiscarded,
 	messageDetails,
 	messageNotices,
 	messageStatusLabel,
@@ -52,9 +53,17 @@ describe('unresolved', () => {
 
 describe('isDiscardable', () => {
 	it('covers every email that made no booking and concerns none', () => {
-		const offered = ['queued', 'processing', 'processed', 'related', 'failed', 'dropped', 'no_booking']
+		const offered = ['queued', 'processing', 'processed', 'related', 'unmatched', 'failed', 'dropped', 'no_booking']
 			.filter((status) => isDiscardable(message({ status })))
 		expect(offered).toEqual(['failed', 'dropped', 'no_booking'])
+	})
+})
+
+describe('isDiscarded', () => {
+	it('is the user\'s decision, or an update of a booking that was not found', () => {
+		expect(isDiscarded(message({ status: 'dropped', discarded: true }))).toBe(true)
+		expect(isDiscarded(message({ status: 'unmatched' }))).toBe(true)
+		expect(isDiscarded(message({ status: 'related' }))).toBe(false)
 	})
 })
 
@@ -106,6 +115,12 @@ describe('messageNotices', () => {
 		const [notice] = messageNotices(message({ status: 'related' }))
 		expect(notice.type).toBe('info')
 		expect(notice.text).toContain('does not apply updates yet')
+	})
+
+	it('says a retry may help when the changed booking was not found', () => {
+		const [notice] = messageNotices(message({ status: 'unmatched' }))
+		expect(notice.type).toBe('info')
+		expect(notice.text).toContain('retry this one')
 	})
 
 	it('warns rather than informs when bookings were rejected', () => {
@@ -298,6 +313,7 @@ describe('passesMessageFilter', () => {
 		expect(passing({ status: 'processed' })).toEqual(['all', 'bookings'])
 		expect(passing({ status: 'related' })).toEqual(['all', 'bookings'])
 		expect(passing({ status: 'no_booking' })).toEqual(['all', 'no_booking'])
+		expect(passing({ status: 'unmatched' })).toEqual(['all', 'discarded'])
 	})
 
 	it('moves a discarded message out of its own chip', () => {

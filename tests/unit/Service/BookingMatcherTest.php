@@ -99,6 +99,33 @@ final class BookingMatcherTest extends TestCase {
 		$this->assertSame(7, $match->candidate->id);
 	}
 
+	/** One booking, one email per traveller, as an airline sends them. */
+	public function testTheSecondTravellersEmailIsAboutTheSameBooking(): void {
+		$details = static fn (string $name, string $ticket): array => [
+			'passengers' => [['name' => $name, 'ticketNumber' => $ticket]],
+			'segments' => [['flightNumber' => 'XY1001', 'departureLocal' => '2027-04-10T09:00:00']],
+		];
+		$ola = $details('Nordmann Ola Mr (ADT)', '000 1234567001');
+		$kari = $details('Nordmann Kari Ms (ADT)', '000 1234567002');
+		$start = '2027-04-10T09:00:00';
+
+		$match = $this->matcher->match(
+			$this->incoming('flight', 'XY Air', 'K7QX2M', null, $kari, $start),
+			[$this->candidate(12, 'flight', 'XY Air', 'K7QX2M', null, $ola, $start)],
+		);
+		$this->assertTrue($match?->decisive);
+		$this->assertSame(BookingMatch::REASON_IDENTIFIER, $match->reason);
+
+		// With the ticket number as an identifier each has one of its own, which is
+		// why the prompt keeps it on the passenger.
+		$match = $this->matcher->match(
+			$this->incoming('flight', 'XY Air', 'K7QX2M', '000 1234567002', $kari, $start),
+			[$this->candidate(12, 'flight', 'XY Air', 'K7QX2M', '000 1234567001', $ola, $start)],
+		);
+		$this->assertFalse($match?->decisive);
+		$this->assertSame(BookingMatch::REASON_POSSIBLE, $match->reason);
+	}
+
 	/**
 	 * Observed: a Flibco outward and return in one order. The order number
 	 * 27874980 is on both; each has its own ticket. The return was suppressed as

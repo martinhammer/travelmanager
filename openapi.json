@@ -3042,7 +3042,7 @@
                     {
                         "name": "filter",
                         "in": "query",
-                        "description": "Which messages: all (default), or one of five that share them out: waiting (queued or processing), attention (failed or dropped), bookings (processed or related), no_booking, discarded",
+                        "description": "Which messages: all (default), or one of five that share them out: waiting (queued or processing), attention (failed or dropped), bookings (processed or related), no_booking, discarded (also unmatched)",
                         "schema": {
                             "type": "string",
                             "nullable": true,

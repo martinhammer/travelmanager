@@ -18,6 +18,7 @@ import {
 	MESSAGE_COLUMNS,
 	hasDetails,
 	isDiscardable,
+	isDiscarded,
 	messageDetails,
 	messageNotices,
 	readAttachments,
@@ -312,7 +313,7 @@ const isMobile = useIsMobile()
 				<details :data-message="item.id"
 					:class="['tm-row', {
 						'tm-row-selected': isOpen('message', item.id),
-						'tm-muted': item.discarded,
+						'tm-muted': isDiscarded(item),
 					}]"
 					@toggle="onRowToggle(item.id, $event)">
 					<summary :class="['tm-row-summary', $style.columns]">
@@ -359,7 +360,7 @@ const isMobile = useIsMobile()
 							}]">
 								{{ messageStatusLabel(item.status) }}
 							</span>
-							<span v-if="item.discarded" class="tm-badge">
+							<span v-if="isDiscarded(item)" class="tm-badge">
 								{{ t('travelmanager', 'Discarded') }}
 							</span>
 						</span>

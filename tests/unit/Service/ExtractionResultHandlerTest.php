@@ -11,6 +11,8 @@ use OCA\TravelManager\Db\TaskMapMapper;
 use OCA\TravelManager\Llm\ILlmService;
 use OCA\TravelManager\Service\BookingService;
 use OCA\TravelManager\Service\Dto\AppliedExtraction;
+use OCA\TravelManager\Service\Dto\ExtractionIssue;
+use OCA\TravelManager\Service\Dto\RelatedBooking;
 use OCA\TravelManager\Service\ExtractionResultHandler;
 use OCA\TravelManager\Service\ExtractionService;
 use OCA\TravelManager\Service\IngestionLogger;
@@ -36,7 +38,7 @@ final class ExtractionResultHandlerTest extends TestCase {
 		$this->messageMapper = $this->createMock(ProcessedMessageMapper::class);
 		$this->bookingService = $this->createMock(BookingService::class);
 		$llm = $this->createMock(ILlmService::class);
-		$llm->method('readOutputText')->willReturn(self::RESPONSE);
+		$llm->method('readOutputText')->willReturnCallback(static fn (array $output): string => (string)$output['output']);
 
 		$message = new ProcessedMessage();
 		$message->setUserId('alice');
@@ -98,6 +100,50 @@ final class ExtractionResultHandlerTest extends TestCase {
 		$this->handler->handleSuccess(42, ['output' => self::RESPONSE]);
 
 		$this->assertSame(['settle', 'apply'], $order);
+	}
+
+	private const UNDATED = '{"bookings": [{"type": "flight", "status": "changed", "booking_reference": "K7QX2M", "details": {"segments": []}}]}';
+
+	/** The row as stored after an email with one undated booking, given what looking for it found. */
+	private function rowAfterUndated(AppliedExtraction $applied): ProcessedMessage {
+		$this->taskMapMapper->method('findByTaskId')->willReturn($this->pendingMap());
+		$this->taskMapMapper->method('settle')->willReturn(true);
+		$this->bookingService->expects($this->once())->method('applyExtraction')
+			->with('alice', '<m@example.com>', [], $this->countOf(1))
+			->willReturn($applied);
+		$stored = null;
+		$this->messageMapper->expects($this->once())->method('update')
+			->willReturnCallback(static function (ProcessedMessage $m) use (&$stored): ProcessedMessage {
+				return $stored = $m;
+			});
+		$this->handler->handleSuccess(42, ['output' => self::UNDATED]);
+		self::assertInstanceOf(ProcessedMessage::class, $stored);
+		return $stored;
+	}
+
+	public function testAFollowUpWhoseBookingIsNotFoundIsUnmatchedNotAProblem(): void {
+		$row = $this->rowAfterUndated(new AppliedExtraction(0, [], [], ['This email changes a booking.']));
+
+		$this->assertSame(ProcessedMessage::STATUS_UNMATCHED, $row->getStatus());
+		$this->assertSame('This email changes a booking.', $row->getError());
+		$this->assertNull($row->getIssueReasons());
+		$this->assertNull($row->getFailureKind());
+	}
+
+	public function testAnUndatedBookingTheAppCouldNotReadStillAsksForAttention(): void {
+		$issue = new ExtractionIssue(ExtractionIssue::REASON_MISSING_DEPARTURE, 'no dates', true);
+		$row = $this->rowAfterUndated(new AppliedExtraction(0, [], [$issue]));
+
+		$this->assertSame(ProcessedMessage::STATUS_DROPPED, $row->getStatus());
+		$this->assertSame('missing_departure', $row->getIssueReasons());
+		$this->assertStringContainsString('no dates', (string)$row->getError());
+	}
+
+	public function testAnUndatedFollowUpOfABookingTheUserHasIsRelated(): void {
+		$row = $this->rowAfterUndated(new AppliedExtraction(0, [new RelatedBooking(12, 'matches', 'identifier', true)]));
+
+		$this->assertSame(ProcessedMessage::STATUS_RELATED, $row->getStatus());
+		$this->assertSame('12', $row->getRelatedBookingIds());
 	}
 
 	public function testATaskAnotherCallerSettledFirstWritesNothing(): void {

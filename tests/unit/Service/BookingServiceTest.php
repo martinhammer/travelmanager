@@ -12,6 +12,8 @@ use OCA\TravelManager\Service\BookingMatcher;
 use OCA\TravelManager\Service\BookingService;
 use OCA\TravelManager\Service\Dto\BookingMatch;
 use OCA\TravelManager\Service\Dto\ExtractedBooking;
+use OCA\TravelManager\Service\Dto\ExtractionIssue;
+use OCA\TravelManager\Service\Dto\UndatedBooking;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IDBConnection;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -187,6 +189,84 @@ final class BookingServiceTest extends TestCase {
 				&& $b->getReviewState() === Booking::REVIEW_DRAFT));
 
 		$this->assertSame(1, $this->service->applyExtraction('alice', '<m4@example.com>', [$this->extracted('cancelled')])->created);
+	}
+
+	public function testABookingWithEveryLegCancelledIsCreatedAsCancelled(): void {
+		$this->candidates([]);
+		$leg = ['departureLocal' => '2027-03-14T10:05:00'];
+		$statuses = [];
+		$this->bookingMapper->expects($this->exactly(2))->method('insert')
+			->with($this->callback(static function (Booking $b) use (&$statuses): bool {
+				$statuses[] = $b->getStatus();
+				return true;
+			}));
+		foreach ([[['cancelled' => true] + $leg, ['cancelled' => true] + $leg], [['cancelled' => true] + $leg, $leg]] as $legs) {
+			$this->service->applyExtraction('alice', '<m@example.com>', [
+				new ExtractedBooking('flight', 'KLM', 'K7QX2M', null, 'changed', null, ['segments' => $legs], '2027-03-14T10:05:00'),
+			]);
+		}
+
+		$this->assertSame([Booking::STATUS_CANCELLED, Booking::STATUS_ACTIVE], $statuses);
+	}
+
+	private function undated(string $status, ?string $reference = 'YGUE6T'): UndatedBooking {
+		return new UndatedBooking(
+			new ExtractedBooking('flight', null, $reference, null, $status, null, ['segments' => []]),
+			new ExtractionIssue(ExtractionIssue::REASON_MISSING_DEPARTURE, 'no dates', true),
+		);
+	}
+
+	public function testAnUndatedBookingIsMatchedByItsReferenceAndNeverStored(): void {
+		$this->bookingMapper->method('findIdentifiers')->willReturn([12 => ['YGUE6T', '29276863']]);
+		$this->bookingMapper->expects($this->once())->method('findMatchCandidates')
+			->with('alice', 'flight', null, $this->anything(), [12])
+			->willReturn([$this->existing()]);
+		$this->bookingMapper->expects($this->never())->method('insert');
+
+		$applied = $this->service->applyExtraction('alice', '<m@example.com>', [], [$this->undated('cancelled')]);
+
+		$this->assertSame([12], $applied->relatedBookingIds());
+		$this->assertSame([], $applied->issues);
+		$this->assertSame([], $applied->unmatched);
+	}
+
+	public function testAnUndatedFollowUpThatMatchesNothingNamesItsReference(): void {
+		$this->candidates([]);
+		$this->bookingMapper->expects($this->never())->method('insert');
+
+		foreach (['cancelled' => 'cancels', 'changed' => 'changes'] as $status => $verb) {
+			$applied = $this->service->applyExtraction('alice', '<m@example.com>', [], [$this->undated($status)]);
+
+			$this->assertSame(['This email ' . $verb . ' a booking with reference YGUE6T, and you have none with it.'], $applied->unmatched);
+			$this->assertSame([], $applied->issues);
+			$this->assertSame([], $applied->related);
+		}
+	}
+
+	public function testAnUndatedFollowUpThatOnlyMayMatchCreatesAndFlagsNothing(): void {
+		// Each has an identifier the other lacks: as likely two bookings of one order.
+		$this->candidates([$this->existing()]);
+		$this->bookingMapper->expects($this->never())->method('insert');
+		$this->bookingMapper->expects($this->never())->method('setDuplicateGroup');
+		$undated = new UndatedBooking(
+			new ExtractedBooking('flight', null, 'YGUE6T', 'OTHER123', 'changed', null, []),
+			$this->undated('changed')->issue,
+		);
+
+		$applied = $this->service->applyExtraction('alice', '<m@example.com>', [], [$undated]);
+
+		$this->assertSame([], $applied->related);
+		$this->assertStringContainsString('may be booking #12, but it is not certain', $applied->unmatched[0]);
+	}
+
+	public function testAnUndatedConfirmationThatMatchesNothingIsALoss(): void {
+		$this->candidates([]);
+		$undated = $this->undated('confirmed');
+
+		$applied = $this->service->applyExtraction('alice', '<m@example.com>', [], [$undated]);
+
+		$this->assertSame([$undated->issue], $applied->issues);
+		$this->assertSame([], $applied->unmatched);
 	}
 
 	public function testMixedResultsAreCountedSeparately(): void {

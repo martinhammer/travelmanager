@@ -246,6 +246,11 @@
       <code><![CDATA[__construct]]></code>
     </PossiblyUnusedMethod>
   </file>
+  <file src="lib/Service/Dto/ExtractedBooking.php">
+    <PossiblyUnusedProperty>
+      <code><![CDATA[$followUpDetails]]></code>
+    </PossiblyUnusedProperty>
+  </file>
   <file src="lib/Service/Dto/ExtractedUpdate.php">
     <PossiblyUnusedMethod>
       <code><![CDATA[__construct]]></code>
@@ -271,6 +276,11 @@
     </PossiblyUnusedMethod>
   </file>
   <file src="lib/Service/ExtractionResultHandler.php">
+    <PossiblyUnusedMethod>
+      <code><![CDATA[__construct]]></code>
+    </PossiblyUnusedMethod>
+  </file>
+  <file src="lib/Service/ExtractionService.php">
     <PossiblyUnusedMethod>
       <code><![CDATA[__construct]]></code>
     </PossiblyUnusedMethod>

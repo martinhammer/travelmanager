@@ -160,7 +160,10 @@ class ProcessedMessageMapper extends QBMapper {
 		if ($filter === 'discarded') {
 			// A row on its way to the model again counts as waiting, whatever was
 			// decided about its last attempt, so that no row is in two filters.
-			$qb->andWhere($qb->expr()->eq('discarded', $qb->createNamedParameter(true, IQueryBuilder::PARAM_BOOL)))
+			$qb->andWhere($qb->expr()->orX(
+				$qb->expr()->eq('discarded', $qb->createNamedParameter(true, IQueryBuilder::PARAM_BOOL)),
+				$qb->expr()->eq('status', $qb->createNamedParameter(ProcessedMessage::STATUS_UNMATCHED)),
+			))
 				->andWhere($qb->expr()->notIn('status', $qb->createNamedParameter(
 					self::FILTER_STATUSES['waiting'],
 					IQueryBuilder::PARAM_STR_ARRAY,

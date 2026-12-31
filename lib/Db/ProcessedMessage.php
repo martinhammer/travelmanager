@@ -77,6 +77,12 @@ class ProcessedMessage extends Entity implements \JsonSerializable {
 	 * later one, so this is reported rather than applied.
 	 */
 	public const STATUS_RELATED = 'related';
+	/**
+	 * A cancellation or change of a booking the user does not have. Listed under
+	 * Discarded, since there is nothing to decide; a retry turns it into an update
+	 * once the email that made the booking has been read.
+	 */
+	public const STATUS_UNMATCHED = 'unmatched';
 
 	/**
 	 * Every status in the order a list sorted by status shows them: what needs
@@ -89,6 +95,7 @@ class ProcessedMessage extends Entity implements \JsonSerializable {
 		self::STATUS_QUEUED,
 		self::STATUS_PROCESSING,
 		self::STATUS_RELATED,
+		self::STATUS_UNMATCHED,
 		self::STATUS_NO_BOOKING,
 		self::STATUS_PROCESSED,
 	];

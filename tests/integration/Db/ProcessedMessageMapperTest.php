@@ -71,11 +71,12 @@ final class ProcessedMessageMapperTest extends MapperTestCase {
 		$queued = $this->message(['status' => 'queued'] + $at(4));
 		$sent = $this->message(['status' => 'processing'] + $at(5));
 		$empty = $this->message(['status' => 'no_booking'] + $at(6));
+		$unmatched = $this->message(['status' => 'unmatched'] + $at(7));
 
-		self::assertSame([$empty, $sent, $queued, $settled, $dropped, $failed], $this->listed());
+		self::assertSame([$unmatched, $empty, $sent, $queued, $settled, $dropped, $failed], $this->listed());
 		self::assertSame([$dropped, $failed], $this->listed(filter: 'attention'));
 		self::assertSame([$sent, $queued], $this->listed(filter: 'waiting'));
-		self::assertSame([$settled], $this->listed(filter: 'discarded'));
+		self::assertSame([$unmatched, $settled], $this->listed(filter: 'discarded'));
 		self::assertSame([$empty], $this->listed(filter: 'no_booking'));
 		self::assertSame([], $this->listed(filter: 'bookings'));
 	}

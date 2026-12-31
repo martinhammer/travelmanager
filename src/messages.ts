@@ -12,6 +12,7 @@ const STATUS_LABELS: Record<string, string> = {
 	processed: 'New booking',
 	no_booking: 'No booking',
 	related: 'Existing booking',
+	unmatched: 'Update rejected',
 	dropped: 'Invalid',
 	failed: 'Failed',
 }
@@ -66,6 +67,14 @@ export const isDiscardable = (message: Pick<MessageSummary, 'status'>): boolean 
 	ATTENTION_STATUSES.includes(message.status) || message.status === 'no_booking'
 
 /**
+ * Whether the row is listed as discarded: by the user, or because it changes a
+ * booking the app does not have and so leaves nothing to decide.
+ * @param message the ledger row
+ */
+export const isDiscarded = (message: Pick<MessageSummary, 'status' | 'discarded'>): boolean =>
+	message.discarded || message.status === 'unmatched'
+
+/**
  * Whether a filter lets a message through, by the rule the server lists by. For
  * the one record that is open; the list itself comes filtered.
  * @param filter the chip's key
@@ -87,7 +96,7 @@ export const passesMessageFilter = (
 	case 'no_booking':
 		return message.status === 'no_booking' && !message.discarded
 	case 'discarded':
-		return message.discarded && !WAITING_STATUSES.includes(message.status)
+		return isDiscarded(message) && !WAITING_STATUSES.includes(message.status)
 	default:
 		return false
 	}
@@ -198,6 +207,11 @@ const outcomeNotice = (message: MessageSummary): MessageNotice | null => {
 		return {
 			type: 'info',
 			text: 'This email is about an existing booking. Travel Manager creates a booking from one email only and does not apply updates yet, so nothing was changed.',
+		}
+	case 'unmatched':
+		return {
+			type: 'info',
+			text: 'This email changes a booking the app does not have. If the original email is read later, retry this one.',
 		}
 	case 'no_booking':
 		return {

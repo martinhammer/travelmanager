@@ -17,11 +17,23 @@ class ExtractionResult {
 	/**
 	 * @param ExtractedBooking[] $bookings
 	 * @param ExtractionIssue[] $issues
+	 * @param list<UndatedBooking> $undated refused for their dates, but with a reference: a
+	 *                                      loss only if no booking turns out to have it
 	 */
 	public function __construct(
 		public readonly array $bookings,
 		public readonly array $issues = [],
+		public readonly array $undated = [],
 	) {
+	}
+
+	/**
+	 * With what looking for the undated ones settled added to the issues.
+	 *
+	 * @param list<ExtractionIssue> $issues
+	 */
+	public function withIssues(array $issues): self {
+		return new self($this->bookings, [...$this->issues, ...$issues]);
 	}
 
 	/** Number of bookings the model produced that we refused entirely. */
