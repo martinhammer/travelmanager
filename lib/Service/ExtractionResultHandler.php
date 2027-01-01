@@ -76,7 +76,7 @@ class ExtractionResultHandler {
 			if ($text === null) {
 				throw new ExtractionException('Task output contained no text');
 			}
-			$result = $this->extractionService->parseAndValidate($text);
+			$result = $this->extractionService->parseAndValidate($text, $message?->getBodyText(), $message?->getSentAt()?->format('Y-m-d'));
 			// Set before any branch, like the response above: every outcome carries
 			// the issues that produced it, and the UI branches on these slugs.
 			$this->setIssueReasons($message, $result->reasonSlugs());

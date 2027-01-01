@@ -107,6 +107,16 @@ too, and the calendar draws the booking as it does today.
 - An offer to buy something (a seat, a bag, a hotel) is not part of the booking:
   leave it out.
 
+*Built:* three more rules after trying a real rebooking, which came back with the year
+2023 for "25 May" and a passenger called "your name".
+
+- `buildPrompt` gives the day the email was received, and a date without a year is the
+  first such date after the email was sent (for a forwarded one, the original).
+- `YearGuard` puts right a year that is nowhere in the email, other than in the day it was
+  sent (a ticket issued 24SEP25 for "25MAY"), and nowhere near that day, with a `corrected_year` issue. Not the booking's year: that may be a guess too.
+- Placeholder names are removed from `passengers` and `guests`. On a flight an entry
+  with nothing else in it goes too; a train or coach ticket may be for people unnamed.
+
 ### 4.2 Emails without dates
 
 `parseAndValidate` drops a leg without `departureLocal` and a booking without its

@@ -835,4 +835,18 @@ final class UpdatePlannerTest extends TestCase {
 		self::assertSame($at('2027-03-14T11:00:00'), $at('2027-03-14T11:00:00'));
 		self::assertNotSame($at('2027-03-14T11:00:00'), $at('2027-03-14T12:00:00'));
 	}
+
+	/** Observed: a direct flight rebooked over two airports, its end spelt in another way. */
+	public function testARebookingReplacesAFlightWhoseAirportIsSpeltDifferently(): void {
+		$plan = $this->plan(
+			self::booking(['segments' => [self::leg('SK 4745', 'Oslo Gardermoen', 'Brussels BRU', '2027-05-25T18:35:00')]]),
+			self::email(['segments' => [
+				self::leg('SK0459', 'Oslo (OSL)', 'Copenhagen (CPH)', '2027-05-25T16:00:00'),
+				self::leg('SK1761', 'Copenhagen (CPH)', 'Prague (PRG)', '2027-05-25T18:55:00'),
+				self::leg('SN2814', 'Prague (PRG)', 'Zaventem (BRU)', '2027-05-25T21:15:00'),
+			]]),
+		);
+
+		self::assertSame([UpdateChange::REPLACE_LEGS], array_map(static fn (UpdateChange $c): string => $c->kind, $plan->changes));
+	}
 }

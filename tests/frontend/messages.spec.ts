@@ -117,6 +117,12 @@ describe('messageNotices', () => {
 		expect(notice.text).toContain('does not apply updates yet')
 	})
 
+	it('asks to check the dates when a made-up year was put right', () => {
+		const notices = messageNotices(message({ status: 'processed', issueReasons: ['corrected_year'] }))
+		expect(notices).toHaveLength(1)
+		expect(notices[0].text).toContain('Check that the dates are right')
+	})
+
 	it('says a retry may help when the changed booking was not found', () => {
 		const [notice] = messageNotices(message({ status: 'unmatched' }))
 		expect(notice.type).toBe('info')

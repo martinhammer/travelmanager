@@ -37,6 +37,11 @@ final class UpdateComparison {
 		if ($codeA !== null && $codeB !== null) {
 			return $codeA === $codeB;
 		}
+		// "Brussels BRU" is "Zaventem (BRU)". Only as a yes: three capitals at the
+		// end may as well be USA, or the ZOB every German coach station is called.
+		if (($codeA !== null && $codeA === self::trailingCode($b)) || ($codeB !== null && $codeB === self::trailingCode($a))) {
+			return true;
+		}
 		$wordsA = self::placeWords($a);
 		$wordsB = self::placeWords($b);
 		if ($wordsA === [] || $wordsB === []) {
@@ -49,6 +54,10 @@ final class UpdateComparison {
 		return preg_match('/^\s*([A-Z]{3})\s*$|\(([A-Z]{3})\)/', $place, $m) === 1
 			? ($m[2] ?? $m[1])
 			: null;
+	}
+
+	private static function trailingCode(string $place): ?string {
+		return preg_match('/\S\s+([A-Z]{3})\s*$/', $place, $m) === 1 ? $m[1] : null;
 	}
 
 	/**

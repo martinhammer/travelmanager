@@ -1004,4 +1004,47 @@ final class ExtractionServiceTest extends TestCase {
 		// Every date may be null, or the schema contradicts the rule above.
 		$this->assertDoesNotMatchRegularExpression('/"YYYY-MM-DDTHH:MM:SS"/', $prompt);
 	}
+
+	public function testAMadeUpYearIsPutRightAndReported(): void {
+		$json = json_encode(['bookings' => [['type' => 'flight', 'booking_reference' => 'K7QX2M', 'status' => 'changed', 'details' => ['segments' => [
+			['flightNumber' => 'SK0459', 'departureLocal' => '2023-05-25T16:00', 'arrivalLocal' => '2023-05-25T17:10:00'],
+		]]]]], JSON_THROW_ON_ERROR);
+
+		$result = $this->service->parseAndValidate($json, "From: SAS\nSent: 24 May 2026 16:45\nSK0459 25 May Oslo 16:00", '2026-12-31');
+
+		$this->assertSame('2026-05-25T16:00:00', $result->bookings[0]->startDate);
+		$this->assertSame('2026-05-25T17:10:00', $result->bookings[0]->endDate);
+		$this->assertSame('2026-05-25T16:00:00', $result->bookings[0]->followUpDetails['segments'][0]['departureLocal']);
+		$this->assertSame([ExtractionIssue::REASON_CORRECTED_YEAR], $result->reasonSlugs());
+		$this->assertSame(0, $result->droppedCount());
+	}
+
+	public function testOnlyAFlightDropsATravellerNothingIsKnownAbout(): void {
+		$details = [
+			'passengers' => [['name' => null], ['name' => 'Passenger', 'ticketNumber' => '']],
+			'segments' => [['departureLocal' => '2027-03-14T10:05:00']],
+		];
+		foreach (['flight' => 0, 'train' => 2, 'bus' => 2] as $type => $count) {
+			$passengers = $this->parse(['type' => $type, 'details' => $details])->bookings[0]->details['passengers'];
+			$this->assertCount($count, $passengers, $type);
+			$this->assertSame([], array_filter(array_column($passengers, 'name')), $type);
+		}
+	}
+
+	public function testAPlaceholderIsNotATraveller(): void {
+		$details = $this->parse(['type' => 'flight', 'details' => [
+			'passengers' => [['name' => 'your name'], ['name' => 'Traveler', 'ticketNumber' => '1234567001'], ['name' => 'Kari Guest']],
+			'segments' => [['departureLocal' => '2027-03-14T10:05:00']],
+		]])->bookings[0]->details;
+
+		$this->assertSame([['name' => null, 'ticketNumber' => '1234567001'], ['name' => 'Kari Guest']], $details['passengers']);
+	}
+
+	public function testBuildPromptGivesTheDayAMissingYearIsReadBy(): void {
+		$prompt = $this->service->buildPrompt('25 May', 'Rebooking', '2026-05-24');
+		$this->assertStringContainsString("EMAIL:\nRECEIVED: 2026-05-24\nSUBJECT: Rebooking\n\n25 May", $prompt);
+		$this->assertStringContainsString('When a date has no year', $prompt);
+		$this->assertStringContainsString('"Dear Traveler" is not a name', $prompt);
+		$this->assertStringNotContainsString("\nRECEIVED: ", $this->service->buildPrompt('25 May'));
+	}
 }

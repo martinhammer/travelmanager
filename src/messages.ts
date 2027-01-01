@@ -356,5 +356,12 @@ export const messageNotices = (message: MessageSummary, created: BookingSummary[
 		})
 	}
 
+	if (message.issueReasons.includes('corrected_year')) {
+		notices.push({
+			type: 'info',
+			text: 'This email gives a date without a year, and the model\'s guess did not fit. Travel Manager used the first such date after the email was sent. Check that the dates are right.',
+		})
+	}
+
 	return notices.filter((n): n is MessageNotice => n !== null)
 }

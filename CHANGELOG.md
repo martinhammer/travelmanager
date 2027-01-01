@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An email that changes or cancels a booking without giving its dates is now
   recognised by its reference. If you do not have that booking, the email is listed
   under Discarded as "Update rejected"; retry it once the original has been read.
+- A date without a year is now read by the day the email was sent, also for a
+  forwarded email. When the model makes up a year that cannot be right, the app
+  corrects it and says so on the message.
+- A form of address such as "Dear Traveler" no longer becomes a passenger.
 - The model is asked to mark cancelled legs, to leave out what a follow-up email does
   not say, and to ignore offers to buy something.
 - Message statuses are reworded: "Bookings extracted" is now "New booking", and

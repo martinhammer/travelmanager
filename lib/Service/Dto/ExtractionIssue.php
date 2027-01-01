@@ -35,6 +35,8 @@ class ExtractionIssue {
 	 * would otherwise look like a clean run.
 	 */
 	public const REASON_REPAIRED_JSON = 'repaired_json';
+	/** The email gives no year and the model's could not be right: see YearGuard. */
+	public const REASON_CORRECTED_YEAR = 'corrected_year';
 
 	public function __construct(
 		/** One of the REASON_* slugs. */

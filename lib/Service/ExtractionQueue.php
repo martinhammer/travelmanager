@@ -181,7 +181,7 @@ class ExtractionQueue {
 		$record->setAttempts($record->getAttempts() + 1);
 
 		try {
-			$prompt = $this->extractionService->buildPrompt($record->getBodyText() ?? '', $record->getSubject());
+			$prompt = $this->extractionService->buildPrompt($record->getBodyText() ?? '', $record->getSubject(), $record->getSentAt()?->format('Y-m-d'));
 			$taskId = $this->llmService->scheduleText2Text($prompt, $userId, $record->getMessageId());
 		} catch (\Throwable $e) {
 			$this->logger->warning('Travel Manager: failed to schedule extraction for ' . $userId . ': ' . $e->getMessage());

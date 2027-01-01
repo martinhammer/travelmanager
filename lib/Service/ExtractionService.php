@@ -50,6 +50,13 @@ class ExtractionService {
 		'Y-m-d',
 	];
 
+	/** What stands where a name should, compared as a whole: nobody is called just this. */
+	private const PLACEHOLDER_NAMES = [
+		'your name', 'name', 'full name', 'string', 'null', 'unknown', 'n a',
+		'traveler', 'traveller', 'passenger', 'guest', 'customer',
+		'dear traveler', 'dear traveller', 'dear passenger', 'dear guest', 'dear customer',
+	];
+
 	public function __construct(
 		private BookingMatcher $matcher = new BookingMatcher(),
 	) {
@@ -58,11 +65,15 @@ class ExtractionService {
 	/**
 	 * Build the instruction prompt for core:text2text. The model must return
 	 * ONLY the JSON object described by the schema.
+	 *
+	 * @param string|null $receivedOn `Y-m-d`, what a date without a year is read by
 	 */
-	public function buildPrompt(string $emailText, ?string $subject = null): string {
+	public function buildPrompt(string $emailText, ?string $subject = null, ?string $receivedOn = null): string {
 		$subjectLine = $subject !== null && $subject !== '' ? "SUBJECT: {$subject}\n\n" : '';
 
-		return $this->promptTemplate() . "\n\nEMAIL:\n" . $subjectLine . $emailText;
+		$receivedLine = $receivedOn !== null ? "RECEIVED: {$receivedOn}\n" : '';
+
+		return $this->promptTemplate() . "\n\nEMAIL:\n" . $receivedLine . $subjectLine . $emailText;
 	}
 
 	/**
@@ -233,10 +244,17 @@ JSON;
 			'An offer to buy something, such as a seat, a bag, an upgrade, a hotel or a car, is not part of the booking: leave it out.',
 			'Give every segment a full date AND time whenever the email states them. When the email states the journey date once and later legs show only a time, '
 				. 'use that date, rolling to the next day when a time is earlier than the leg before it.',
+			// Observed: "25 May" in an email sent in May 2026 came back as 2023.
+			'When a date has no year, work it out from the day the email was sent: use the first such date on or after that day, '
+				. 'unless the email is about something already past. For a forwarded email that is the "Sent" or "Date" line of the '
+				. 'original message, otherwise the RECEIVED line above the email. Never use a year from anywhere else.',
 			'An outbound and a return with separate booking references or tickets are two bookings; when one reference covers both, '
 				. 'they are one booking with a segment for each.',
 			'Extract traveller names only. Never extract nationality, gender, date of birth, phone number, email or postal address '
 				. 'for a traveller, even when the email states them.',
+			// Observed: "Dear Traveler" came back as a passenger called "your name".
+			'When the email names no traveller, leave the list of passengers or guests empty. A form of address such as '
+				. '"Dear Traveler" is not a name.',
 			'Times are LOCAL wall-clock at the relevant place. Do NOT convert timezones.',
 			'Use null (or omit) for anything not present in the email. Never invent dates, references or names.',
 			'If the email contains no such booking, return {"bookings": []}.',
@@ -260,9 +278,11 @@ JSON;
 	 * refused" — see ExtractionResult. One refused only for its dates that has a
 	 * reference is neither yet: it may be a follow-up, see UndatedBooking.
 	 *
+	 * @param string|null $emailText what the model was given, to tell a year it read from one it made up
+	 * @param string|null $receivedOn `Y-m-d`
 	 * @throws ExtractionException when the response is not recoverable JSON
 	 */
-	public function parseAndValidate(string $rawOutput): ExtractionResult {
+	public function parseAndValidate(string $rawOutput, ?string $emailText = null, ?string $receivedOn = null): ExtractionResult {
 		$repair = $this->repairJson($rawOutput);
 		if ($repair['refusal'] !== null) {
 			throw new ExtractionException($repair['refusal']);
@@ -307,6 +327,7 @@ JSON;
 			);
 		}
 
+		$years = $emailText === null ? null : new YearGuard($emailText, $receivedOn);
 		$bookings = [];
 		/** @var list<UndatedBooking> $undated */
 		$undated = [];
@@ -319,7 +340,7 @@ JSON;
 				);
 				continue;
 			}
-			$booking = $this->validateBooking($rawBooking, $issues, $undated);
+			$booking = $this->validateBooking($rawBooking, $issues, $undated, $years);
 			if ($booking !== null) {
 				$bookings[] = $booking;
 			}
@@ -331,7 +352,7 @@ JSON;
 	 * @param ExtractionIssue[] $issues collector for anything rejected or trimmed
 	 * @param list<UndatedBooking> $undated collector for what only lacks its dates
 	 */
-	private function validateBooking(array $raw, array &$issues, array &$undated): ?ExtractedBooking {
+	private function validateBooking(array $raw, array &$issues, array &$undated, ?YearGuard $years): ?ExtractedBooking {
 		// Classify: an unrecognised type falls through the match default to null.
 		$type = strtolower($this->nullableString($raw['type'] ?? null) ?? '');
 		$rawDetails = $this->asArray($raw['details'] ?? null);
@@ -345,6 +366,14 @@ JSON;
 				true,
 			);
 			return null;
+		}
+
+		$rawDetails = $this->withoutPlaceholderNames($rawDetails, $type);
+		if ($years !== null) {
+			[$rawDetails, $corrected] = $years->correct($rawDetails, $this->normalizeDate(...));
+			if ($corrected !== null) {
+				$issues[] = new ExtractionIssue(ExtractionIssue::REASON_CORRECTED_YEAR, $label . ': ' . $corrected, false);
+			}
 		}
 
 		$validated = match (true) {
@@ -480,6 +509,44 @@ JSON;
 			$this->maxDate([...$departures, ...$arrivals]),
 			$refusal,
 		];
+	}
+
+	/**
+	 * Without the people the model made up when the email named nobody. They would
+	 * join the travellers of the booking a follow-up is about.
+	 *
+	 * Only a flight loses an entry that says nothing: a ticket for it always names
+	 * its passenger, while a train or coach ticket may be for two people unnamed.
+	 *
+	 * @param array<array-key, mixed> $details
+	 * @return array<array-key, mixed>
+	 */
+	private function withoutPlaceholderNames(array $details, string $type): array {
+		foreach (['passengers', 'guests'] as $list) {
+			if (!is_array($details[$list] ?? null)) {
+				continue;
+			}
+			$people = [];
+			/** @psalm-suppress MixedAssignment loose JSON, passed through */
+			foreach ($details[$list] as $person) {
+				if (is_array($person)) {
+					if ($this->isPlaceholderName($person['name'] ?? null)) {
+						$person['name'] = null;
+					}
+					// A ticket number is still worth keeping, also without the name.
+					if ($type === 'flight' && array_filter($person, static fn (mixed $value): bool => !in_array($value, [null, '', []], true)) === []) {
+						continue;
+					}
+				}
+				$people[] = $person;
+			}
+			$details[$list] = $people;
+		}
+		return $details;
+	}
+
+	private function isPlaceholderName(mixed $name): bool {
+		return in_array(implode(' ', TextFold::words($this->nullableString($name) ?? '')), self::PLACEHOLDER_NAMES, true);
 	}
 
 	/**
