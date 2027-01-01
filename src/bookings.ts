@@ -123,7 +123,7 @@ const collectAll = (fields: SegmentField[], label: string, values: string[]): vo
  * extracted — rows created before seats were per passenger still read correctly.
  * @param seg the leg whose seating to describe
  */
-const seatLines = (seg: JourneySegment): string[] => {
+export const seatLines = (seg: JourneySegment): string[] => {
 	const assignments = seg.seats ?? []
 	const seats = assignments.length > 0
 		? assignments
@@ -166,7 +166,11 @@ export const flightSegmentFields = (seg: JourneySegment): SegmentField[] => {
 	collect(fields, 'Departure', formatWhen({ local: seg.departureLocal, timezone: seg.departureTimezone }))
 	collect(fields, 'Arrival', formatWhen({ local: seg.arrivalLocal, timezone: seg.arrivalTimezone }))
 	collect(fields, 'Cabin', seg.cabinClass)
-	collect(fields, 'Seat', seg.seat)
+	if (seg.seats?.length) {
+		collectAll(fields, 'Seats', seatLines(seg))
+	} else {
+		collect(fields, 'Seat', seg.seat)
+	}
 	collect(fields, 'Terminal', seg.terminal)
 	collect(fields, 'Gate', seg.gate)
 	return fields

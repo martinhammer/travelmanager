@@ -1,9 +1,10 @@
 import { t } from '@nextcloud/l10n'
-import type { BookingBase, ReviewState, Trip, TripType } from './api'
+import type { BookingBase, BookingUpdate, ReviewState, Trip, TripType } from './api'
 import { bookingSpan, decodeHtmlEntities } from './bookings'
 import { formatSpan } from './grid'
 import { allTripRows } from './store'
 import { isTripType } from './trips'
+import type { RowSubject, UpdateRow } from './updates'
 
 /**
  * How the domain is worded, in one place.
@@ -159,3 +160,51 @@ export const travelSortLabel = (direction: 'smart' | 'asc' | 'desc'): string => 
 		return t('travelmanager', 'Sorted by travel date, earliest first')
 	}
 }
+
+const subjectName = ({ kind, name, number }: RowSubject): string => {
+	if (name !== null) {
+		return decodeHtmlEntities(name)
+	}
+	return kind === 'leg'
+		? t('travelmanager', 'Leg {n}', { n: number })
+		: t('travelmanager', 'Passenger {n}', { n: number })
+}
+
+/**
+ * What a row of the update card is about: "Departure", or in a booking with several
+ * legs "KLM KL 1235 departure".
+ * @param row the row
+ * @param type the booking's type, which names a whole leg
+ */
+export const updateFieldLabel = (row: UpdateRow, type: string): string => {
+	if (row.leg !== null) {
+		return row.leg === 'new'
+			? t('travelmanager', '{type} (new leg)', { type: typeName(type) })
+			: t('travelmanager', '{type} (removed leg)', { type: typeName(type) })
+	}
+	const field = t('travelmanager', row.label)
+	if (row.subject === null) {
+		return [field, row.seat].filter(Boolean).join(' ')
+	}
+	return [subjectName(row.subject), field.toLocaleLowerCase(), row.seat].filter(Boolean).join(' ')
+}
+
+/**
+ * A value in the card. Only a status is a word of ours; the rest is the email's.
+ * @param row the row
+ * @param value what it was, or would be
+ */
+export const updateValueLabel = (row: UpdateRow, value: string): string =>
+	row.label === 'Status' ? t('travelmanager', value) : decodeHtmlEntities(value)
+
+const updateStateLabels: Record<string, string> = {
+	pending: t('travelmanager', 'Pending'),
+	applied: t('travelmanager', 'Applied'),
+	rejected: t('travelmanager', 'Rejected'),
+	// Why one closed itself; without a reason the user rejected it.
+	replaced: t('travelmanager', 'Rejected · Replaced by a newer email'),
+	nothing_new: t('travelmanager', 'Rejected · Nothing new'),
+}
+
+export const updateStateLabel = (update: Pick<BookingUpdate, 'state' | 'reason'>): string =>
+	updateStateLabels[update.reason ?? update.state] ?? updateStateLabels[update.state]

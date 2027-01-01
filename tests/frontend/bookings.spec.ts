@@ -117,6 +117,12 @@ describe('flightSegmentFields', () => {
 			{ label: 'Arrival', value: '2026-08-09 23:50' },
 		])
 	})
+
+	it('lists the seats by passenger once there are several', () => {
+		const seats = [{ passenger: 'Ola', seat: '12A' }, { passenger: 'Kari', seat: '12B' }]
+		expect(flightSegmentFields({ seat: '12A', seats })).toEqual([{ label: 'Seats', value: ['Ola: seat 12A', 'Kari: seat 12B'] }])
+		expect(flightSegmentFields({ seat: '12A', seats: [] })).toEqual([{ label: 'Seat', value: '12A' }])
+	})
 })
 
 describe('journeySegmentFields', () => {

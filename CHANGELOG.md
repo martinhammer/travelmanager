@@ -32,7 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An email with no booking in it can be discarded.
 - A later email about a booking you have now proposes an update to it: new times, a
   rebooking, seats, another passenger, a cancellation. The booking changes only when
-  you apply the update, and that can be undone. Updates are not shown in the app yet.
+  you apply the update, and that can be undone.
+- A booking's panel shows a proposed update as a table of what is there now and what
+  the email says, with Apply update and Reject. Every update is listed under Related,
+  with Undo beside the latest one applied.
+- A cancelled leg is struck through, and a flight with seats for several passengers
+  lists them by name.
 - An email whose every proposed update was rejected is listed under Discarded.
 - API: `POST /api/updates/{id}/apply`, `/reject`, `/reopen` and `/undo`. Booking rows
   have `hasPendingUpdate`, message rows `updateState` and `canRestore`, and a booking

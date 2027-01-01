@@ -6,10 +6,12 @@ import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { n, t } from '@nextcloud/l10n'
-import type { BookingBase, ReviewState } from './api'
-import { leaveDuplicateGroup, setBookingReviewState } from './api'
+import type { BookingBase, BookingUpdate, ReviewState } from './api'
+import { applyUpdate, leaveDuplicateGroup, rejectUpdate, setBookingReviewState, undoUpdate } from './api'
 import type { DetailType, Named } from './detail'
 import BookingDetails from './BookingDetails.vue'
+import UpdateCard from './UpdateCard.vue'
+import { refusalMessage } from './backup'
 import { detailLabel } from './detail'
 import { bookingSpan, reviewActions } from './bookings'
 import {
@@ -29,10 +31,12 @@ import {
 	tripLabel,
 	tripTypeLabel,
 	typeName,
+	updateStateLabel,
 } from './labels'
-import { formatSpan, formatTimestamp } from './grid'
+import { formatDay, formatSpan, formatTimestamp } from './grid'
 import { detail, loadDetail, reload, reportFailure } from './store'
 import { messageStatusLabel } from './messages'
+import { openedFromMessage } from './navigation'
 
 /**
  * The one place a booking, trip or message is shown in full — openable from any
@@ -174,6 +178,8 @@ const headerFields = computed<Field[]>(() => {
 
 const bookingTrip = computed(() => ofBooking.value?.trip ?? null)
 const bookingMessage = computed(() => ofBooking.value?.sourceMessage ?? null)
+const bookingUpdates = computed(() => ofBooking.value?.updates ?? [])
+const pendingUpdates = computed(() => bookingUpdates.value.filter((update) => update.state === 'pending'))
 const tripBookings = computed(() => ofTrip.value?.bookings ?? [])
 const messageBookings = computed(() => ofMessage.value?.createdBookings ?? [])
 
@@ -219,6 +225,43 @@ const onNotADuplicate = async (item: BookingBase) => {
 		acting.value = false
 	}
 }
+
+/**
+ * Decide on an update, or take the decision back. Whatever the answer, the booking
+ * is read again: a refusal means it is no longer what the card shows.
+ * @param request the request to make
+ * @param done what to say when it succeeds
+ */
+const onUpdate = async (request: () => Promise<void>, done: string) => {
+	if (acting.value) {
+		return
+	}
+	acting.value = true
+	try {
+		await request()
+		showSuccess(done)
+	} catch (e) {
+		showError(refusalMessage(e) ?? t('travelmanager', 'Could not update the booking'))
+	}
+	try {
+		await reload()
+	} finally {
+		acting.value = false
+	}
+}
+
+const onApply = (update: BookingUpdate) => onUpdate(
+	() => applyUpdate(update.id, update.plan?.token ?? ''),
+	t('travelmanager', 'Update applied'),
+)
+const onReject = (update: BookingUpdate) => onUpdate(
+	() => rejectUpdate(update.id),
+	t('travelmanager', 'Update rejected'),
+)
+const onUndo = (update: BookingUpdate) => onUpdate(
+	() => undoUpdate(update.id),
+	t('travelmanager', 'Update undone. It is waiting for you again'),
+)
 
 /**
  * @param item the booking being moved
@@ -314,10 +357,20 @@ const reviewVariant = (target: ReviewState): 'primary' | 'secondary' | 'error' =
 				:name="t('travelmanager', 'Not found')"
 				:description="t('travelmanager', 'This item no longer exists, or was deleted.')" />
 
+			<!-- First, above the fields it would change. -->
+			<UpdateCard v-if="booking !== null && pendingUpdates.length > 0"
+				:booking="booking"
+				:updates="pendingUpdates"
+				:message-id="openedFromMessage"
+				:busy="acting"
+				@apply="onApply"
+				@reject="onReject"
+				@open-message="follow('message', $event)" />
+
 			<!-- The entity's own attributes and its type-specific fields in one
 			     grid, so a single label column serves the whole panel — see
 			     .tm-fields-group in grid.css. -->
-			<div v-else class="tm-fields-group">
+			<div v-if="status === 'ready'" class="tm-fields-group">
 				<template v-for="entry in headerFields" :key="entry.label">
 					<span class="tm-field-label">{{ entry.label }}</span>
 					<span class="tm-field-value">{{ entry.value }}</span>
@@ -341,10 +394,31 @@ const reviewVariant = (target: ReviewState): 'primary' | 'secondary' | 'error' =
 					<li v-if="bookingMessage !== null" :class="$style.linkRow">
 						<span class="tm-badge">{{ t('travelmanager', 'Message') }}</span>
 						<NcButton :class="$style.link" variant="tertiary" @click="follow('message', bookingMessage.id)">
-							{{ bookingMessage.subject || bookingMessage.messageId }}
+							<span :class="$style.email">
+								<span :class="$style.subject">{{ bookingMessage.subject || bookingMessage.messageId }}</span>
+								<span :class="$style.meta">{{ formatDay(bookingMessage.sentAt) }}</span>
+							</span>
 						</NcButton>
 					</li>
-					<li v-if="bookingTrip === null && bookingMessage === null" :class="$style.none">
+					<!-- What later emails said, in place of a history of its own. -->
+					<li v-for="update in bookingUpdates" :key="update.id" :class="$style.linkRow">
+						<span :class="['tm-badge', { 'tm-badge-warning': update.state === 'pending' }]">
+							{{ t('travelmanager', 'Update') }}
+						</span>
+						<NcButton :class="[$style.link, $style.linkRowGrow]"
+							variant="tertiary"
+							:disabled="update.message === null"
+							@click="update.message !== null && follow('message', update.message.id)">
+							<span :class="$style.email">
+								<span :class="$style.subject">{{ update.message?.subject || t('travelmanager', '(no subject)') }}</span>
+								<span :class="$style.meta">{{ formatDay(update.sentAt) }} · {{ updateStateLabel(update) }}</span>
+							</span>
+						</NcButton>
+						<NcButton v-if="update.canUndo" :disabled="acting" @click="onUndo(update)">
+							{{ t('travelmanager', 'Undo') }}
+						</NcButton>
+					</li>
+					<li v-if="bookingTrip === null && bookingMessage === null && bookingUpdates.length === 0" :class="$style.none">
 						{{ t('travelmanager', 'Nothing linked to this booking yet.') }}
 					</li>
 				</ul>
@@ -559,6 +633,27 @@ const reviewVariant = (target: ReviewState): 'primary' | 'secondary' | 'error' =
    link takes the slack so that answer sits at the row's end. */
 .linkRow > .linkRowGrow {
 	flex: 1;
+}
+
+/* An email: its subject on one line, and below it when it was sent. */
+.email {
+	display: block;
+	min-width: 0;
+	text-align: start;
+	line-height: 1.3;
+}
+
+.subject,
+.meta {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.meta {
+	font-size: 0.85em;
+	font-weight: normal;
+	color: var(--color-text-maxcontrast);
 }
 
 .none {

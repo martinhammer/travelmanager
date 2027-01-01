@@ -600,6 +600,17 @@ The buttons use the panel's `acting` guard, disabled from the click until the
 request returns. On a refusal, show the message and `reload()`. The booking's own
 **Actions** are unchanged and independent of the card.
 
+*Built:*
+- `updateRows` words a leg with the panel's own field functions, as it is and as it
+  would be, and keeps what differs. So the card and the fields below cannot drift.
+- A timezone that changes without its time is applied but has no row (§5.4).
+- A seat that moves onto the list only because a second traveller got one has no row.
+- A field a type does not usually show (a platform on a flight) does get one: what is
+  applied has to be seen.
+- After Apply or Reject the card goes on to the next pending update.
+- The card measures its own width, a little less than the panel's, and folds below
+  400px. The table spells out its ARIA roles, which the folded layout would lose.
+
 ### 8.2 Booking sidebar: Related and fields
 
 There is no History section. In **Related**, after the Trip row (one line, as today):

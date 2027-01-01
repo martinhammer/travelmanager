@@ -62,6 +62,12 @@ export const messagesList = {
 /** Caption for the panel's back button, or null when there is nowhere to go back to. */
 export const backLabel = ref<string | null>(null)
 
+/**
+ * Id of the email whose panel the open one was followed from, or null. A booking
+ * with several proposed updates opens on that email's.
+ */
+export const openedFromMessage = ref<number | null>(null)
+
 export const view = computed({
 	get: () => route.value.view,
 	// Switching view closes the panel: a booking id means nothing under Messages.
@@ -74,12 +80,14 @@ export const view = computed({
  * caption survives the browser's own Back and Forward.
  * @param next where to go
  * @param fromLabel what to call the place being left, if it should be offered
+ * @param fromMessage id of the email whose panel is being left, if it is one
  */
-export const navigate = (next: Route, fromLabel: string | null = null): void => {
+export const navigate = (next: Route, fromLabel: string | null = null, fromMessage: number | null = null): void => {
 	route.value = next
+	openedFromMessage.value = fromMessage
 	const hash = formatRoute(next)
 	if (hash !== window.location.hash) {
-		window.history.pushState({ fromLabel }, '', hash)
+		window.history.pushState({ fromLabel, fromMessage }, '', hash)
 	}
 }
 
@@ -113,7 +121,8 @@ export const openDetail = (type: DetailType, id: number): void => {
  * @param from what the place being left is called, or null to offer no way back
  */
 export const openLinked = (type: DetailType, id: number, from: string | null): void => {
-	navigate(detailRoute(type, id, within(type)), from)
+	const left = route.value.detail
+	navigate(detailRoute(type, id, within(type)), from, left?.type === 'message' ? left.id : null)
 	backLabel.value = from
 }
 
@@ -160,14 +169,16 @@ const onPopState = (): void => {
 		return
 	}
 	route.value = next
-	backLabel.value = (window.history.state as { fromLabel?: string | null } | null)?.fromLabel ?? null
+	const state = window.history.state as { fromLabel?: string | null, fromMessage?: number | null } | null
+	backLabel.value = state?.fromLabel ?? null
+	openedFromMessage.value = state?.fromMessage ?? null
 }
 
 /** Start listening for history events; returns the teardown. */
 export const startNavigation = (): (() => void) => {
 	// Stamp the initial entry so history.state is never null on the way back,
 	// and normalise a bare or malformed hash to the route we actually rendered.
-	window.history.replaceState({ fromLabel: null }, '', formatRoute(route.value))
+	window.history.replaceState({ fromLabel: null, fromMessage: null }, '', formatRoute(route.value))
 	window.addEventListener('popstate', onPopState)
 	return () => window.removeEventListener('popstate', onPopState)
 }

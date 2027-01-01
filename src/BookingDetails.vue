@@ -67,11 +67,15 @@ const segmentFields = (seg: JourneySegment) =>
 					{{ t('travelmanager', 'Leg {n}', { n: i + 1 }) }}
 				</span>
 				<div class="tm-fields">
+					<template v-if="seg.cancelled">
+						<span class="tm-field-label">{{ t('travelmanager', 'Status') }}</span>
+						<span class="tm-field-value">{{ t('travelmanager', 'Cancelled') }}</span>
+					</template>
 					<template v-for="field in segmentFields(seg)" :key="field.label">
 						<span class="tm-field-label">{{ t('travelmanager', field.label) }}</span>
 						<!-- A list value is one line per entry: a leg's seats are one per
 						     passenger, and joining them into a sentence hides the mapping. -->
-						<span class="tm-field-value">
+						<span :class="['tm-field-value', { [$style.cancelled]: seg.cancelled }]">
 							<template v-if="Array.isArray(field.value)">
 								<span v-for="(line, n) in field.value" :key="n" :class="$style.passenger">
 									{{ line }}
@@ -103,5 +107,10 @@ const segmentFields = (seg: JourneySegment) =>
 <style module>
 .passenger {
 	display: block;
+}
+
+.cancelled {
+	text-decoration: line-through;
+	color: var(--color-text-maxcontrast);
 }
 </style>

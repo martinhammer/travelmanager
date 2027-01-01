@@ -73,6 +73,8 @@ export interface JourneySegment {
 	 */
 	seats?: SeatAssignment[]
 	coach?: string | null
+	/** Called off by an update the user applied, while the rest of the booking stands. */
+	cancelled?: boolean | null
 }
 
 export interface JourneyDetails {
@@ -397,6 +399,28 @@ export const setBookingReviewState = async (id: number, reviewState: ReviewState
 export const leaveDuplicateGroup = async (id: number): Promise<Booking> => {
 	const res = await axios.delete(base(`bookings/${id}/duplicate`))
 	return unwrap(res.data)
+}
+
+/**
+ * Make the changes an update proposes. Refused with a sentence for the user when
+ * they are no longer the ones shown.
+ * @param id the update
+ * @param token the token of the plan that was shown
+ */
+export const applyUpdate = async (id: number, token: string): Promise<void> => {
+	await axios.post(base(`updates/${id}/apply`), { token })
+}
+
+export const rejectUpdate = async (id: number): Promise<void> => {
+	await axios.post(base(`updates/${id}/reject`))
+}
+
+/**
+ * Put back what the booking's latest applied update changed; it then waits again.
+ * @param id the update
+ */
+export const undoUpdate = async (id: number): Promise<void> => {
+	await axios.post(base(`updates/${id}/undo`))
 }
 
 /**

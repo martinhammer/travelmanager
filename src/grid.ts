@@ -126,3 +126,13 @@ export const formatTimestamp = (value: string | null): string => {
 	}
 	return date.toLocaleString()
 }
+
+/**
+ * The day of an ATOM timestamp in the viewer's own locale, where the time of day
+ * says nothing: when an email was sent.
+ * @param value the ATOM timestamp, or null
+ */
+export const formatDay = (value: string | null): string => {
+	const date = new Date(value ?? '')
+	return Number.isNaN(date.getTime()) ? value ?? '' : date.toLocaleDateString()
+}
