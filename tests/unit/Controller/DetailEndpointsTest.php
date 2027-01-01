@@ -32,6 +32,7 @@ use PHPUnit\Framework\TestCase;
 final class DetailEndpointsTest extends TestCase {
 	private BookingMapper&MockObject $bookingMapper;
 	private ProcessedMessageMapper&MockObject $messageMapper;
+	private BookingUpdateService&MockObject $updateService;
 	private BookingController $bookings;
 	private MessageController $messages;
 
@@ -39,23 +40,25 @@ final class DetailEndpointsTest extends TestCase {
 		parent::setUp();
 		$this->bookingMapper = $this->createMock(BookingMapper::class);
 		$this->messageMapper = $this->createMock(ProcessedMessageMapper::class);
+		$this->updateService = $this->createMock(BookingUpdateService::class);
 		$service = new BookingService(
 			$this->bookingMapper,
 			$this->createMock(TripMapper::class),
 			$this->createMock(BookingUpdateMapper::class),
-			$this->createMock(BookingUpdateService::class),
+			$this->updateService,
 			new BookingMatcher(),
 			$this->createMock(IDBConnection::class),
 			$this->createMock(ITimeFactory::class),
 		);
 		$request = $this->createMock(IRequest::class);
-		$this->bookings = new BookingController('travelmanager', $request, $service, $this->messageMapper, 'alice');
+		$this->bookings = new BookingController('travelmanager', $request, $service, $this->messageMapper, $this->updateService, 'alice');
 		$this->messages = new MessageController(
 			'travelmanager',
 			$request,
 			$this->messageMapper,
 			$this->createMock(IngestionService::class),
 			$service,
+			$this->updateService,
 			'alice',
 		);
 	}
@@ -130,7 +133,10 @@ final class DetailEndpointsTest extends TestCase {
 		$this->messageMapper->method('findSummaryByMessageId')
 			->willReturn(new MessageSummary($this->message(), true, true));
 
+		$this->updateService->expects(self::once())->method('updatesOf')->with($booking)->willReturn([['id' => 7]]);
+
 		$data = $this->bookings->show(1)->getData();
+		self::assertSame([['id' => 7]], $data['updates']);
 		self::assertSame(['segments' => []], $data['booking']['details']);
 		self::assertSame(9, $data['sourceMessage']['id'] ?? null);
 		self::assertSame([2], array_column($data['duplicates'], 'id'));
@@ -156,7 +162,10 @@ final class DetailEndpointsTest extends TestCase {
 			->willReturn([new BookingSummary($this->booking(4), false)]);
 		$this->bookingMapper->expects(self::once())->method('findLiveGroupMembers')->with('alice', [1, 8], [3])->willReturn([]);
 
+		$this->updateService->expects(self::once())->method('updatesFrom')->willReturn([['id' => 7]]);
+
 		$data = $this->messages->show(9)->getData();
+		self::assertSame([['id' => 7]], $data['updates']);
 		self::assertSame('{"bookings":[]}', $data['message']['lastResponse']);
 		self::assertSame([1, 2, 3], array_column($data['createdBookings'], 'id'));
 		self::assertSame([4], array_column($data['relatedBookings'], 'id'));

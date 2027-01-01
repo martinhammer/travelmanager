@@ -7,6 +7,7 @@ namespace OCA\TravelManager\Controller;
 use OCA\TravelManager\Db\Booking;
 use OCA\TravelManager\Db\ProcessedMessageMapper;
 use OCA\TravelManager\Service\BookingService;
+use OCA\TravelManager\Service\BookingUpdateService;
 use OCA\TravelManager\Service\Dto\BookingSummary;
 use OCA\TravelManager\Service\Dto\MessageSummary;
 use OCA\TravelManager\Service\IngestionService;
@@ -40,6 +41,7 @@ class MessageController extends OCSController {
 		private ProcessedMessageMapper $mapper,
 		private IngestionService $ingestionService,
 		private BookingService $bookingService,
+		private BookingUpdateService $updateService,
 		private ?string $userId,
 	) {
 		parent::__construct($appName, $request);
@@ -48,7 +50,7 @@ class MessageController extends OCSController {
 	/**
 	 * List the messages ingested for the current user, one page at a time
 	 *
-	 * @param string|null $filter Which messages: all (default), or one of five that share them out: waiting (queued or processing), attention (failed or dropped), bookings (processed or related), no_booking, discarded (also unmatched)
+	 * @param string|null $filter Which messages: all (default), or one of five that share them out: waiting (queued or processing), attention (failed or dropped), bookings (processed or related), no_booking, discarded (also unmatched, and related ones whose every update was rejected)
 	 * @param string|null $sort Order by received (default), processed, attempts, subject, sender or status
 	 * @param string|null $direction asc or desc; dates and attempts default to desc, the rest to asc
 	 * @param int $offset How many messages to skip
@@ -126,6 +128,7 @@ class MessageController extends OCSController {
 				$this->uid(),
 				array_map(static fn (BookingSummary $b): Booking => $b->booking, $created),
 			)),
+			'updates' => $this->updateService->updatesFrom($message),
 		]);
 	}
 

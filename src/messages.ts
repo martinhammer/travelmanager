@@ -66,13 +66,18 @@ export const unresolved = (message: MessageSummary): boolean =>
 export const isDiscardable = (message: Pick<MessageSummary, 'status'>): boolean =>
 	ATTENTION_STATUSES.includes(message.status) || message.status === 'no_booking'
 
+type DiscardFacts = Pick<MessageSummary, 'status' | 'discarded' | 'updateState'>
+
 /**
- * Whether the row is listed as discarded: by the user, or because it changes a
- * booking the app does not have and so leaves nothing to decide.
+ * Whether the row is listed as discarded: by the user, because every update it
+ * proposed was rejected, or because it changes a booking the app does not have and
+ * so leaves nothing to decide.
  * @param message the ledger row
  */
-export const isDiscarded = (message: Pick<MessageSummary, 'status' | 'discarded'>): boolean =>
-	message.discarded || message.status === 'unmatched'
+export const isDiscarded = (message: DiscardFacts): boolean =>
+	message.discarded
+	|| message.status === 'unmatched'
+	|| (message.status === 'related' && message.updateState === 'rejected')
 
 /**
  * Whether a filter lets a message through, by the rule the server lists by. For
@@ -82,7 +87,7 @@ export const isDiscarded = (message: Pick<MessageSummary, 'status' | 'discarded'
  */
 export const passesMessageFilter = (
 	filter: string,
-	message: Pick<MessageSummary, 'status' | 'discarded'>,
+	message: DiscardFacts,
 ): boolean => {
 	switch (filter) {
 	case 'all':
@@ -92,7 +97,7 @@ export const passesMessageFilter = (
 	case 'attention':
 		return ATTENTION_STATUSES.includes(message.status) && !message.discarded
 	case 'bookings':
-		return BOOKING_STATUSES.includes(message.status) && !message.discarded
+		return BOOKING_STATUSES.includes(message.status) && !isDiscarded(message)
 	case 'no_booking':
 		return message.status === 'no_booking' && !message.discarded
 	case 'discarded':

@@ -17,7 +17,7 @@ final class BookingListQuery {
 	public const TRIP_LINKABLE = 'linkable';
 
 	/**
-	 * @param string $filter a review state, or all / visible / duplicates
+	 * @param string $filter one of ListQuery::BOOKING_FILTERS
 	 * @param string|null $type booking type, or null for every type
 	 * @param self::TRIP_*|null $tripScope null for no restriction by trip
 	 * @param int|null $tripId the trip the scope is about; null for TRIP_NONE

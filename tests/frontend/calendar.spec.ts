@@ -41,6 +41,7 @@ const booking = (over: Partial<CalendarBooking> = {}): CalendarBooking => ({
 	sourceMessageId: null,
 	duplicateGroupId: null,
 	hasPossibleDuplicate: false,
+	hasPendingUpdate: false,
 	details: {},
 	startDate: '2026-09-10T08:00:00',
 	endDate: null,

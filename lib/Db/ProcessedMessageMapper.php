@@ -89,11 +89,11 @@ class ProcessedMessageMapper extends QBMapper {
 	 */
 	public function findPage(string $userId, MessageListQuery $query): array {
 		$qb = $this->summaryQuery($userId);
-		$this->applyFilter($qb, $query->filter);
+		$this->applyFilter($qb, $userId, $query->filter);
 		$this->applyOrder($qb, $query);
 		$qb->setFirstResult($query->offset)
 			->setMaxResults($query->limit);
-		return $this->fetchSummaries($qb);
+		return $this->fetchSummaries($userId, $qb);
 	}
 
 	/** How many messages match a list filter, on every page together. */
@@ -102,7 +102,7 @@ class ProcessedMessageMapper extends QBMapper {
 		$qb->select($qb->func()->count('id'))
 			->from($this->getTableName())
 			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)));
-		$this->applyFilter($qb, $filter);
+		$this->applyFilter($qb, $userId, $filter);
 		$result = $qb->executeQuery();
 		$count = (int)$result->fetchOne();
 		$result->closeCursor();
@@ -112,7 +112,7 @@ class ProcessedMessageMapper extends QBMapper {
 	public function findSummaryByMessageId(string $userId, string $messageId): ?MessageSummary {
 		$qb = $this->summaryQuery($userId);
 		$qb->andWhere($qb->expr()->eq('message_id', $qb->createNamedParameter($messageId)));
-		return $this->fetchSummaries($qb)[0] ?? null;
+		return $this->fetchSummaries($userId, $qb)[0] ?? null;
 	}
 
 	/** Every list column, and two flags in place of the two bulky ones. */
@@ -137,23 +137,111 @@ class ProcessedMessageMapper extends QBMapper {
 	/**
 	 * @return list<MessageSummary>
 	 */
-	private function fetchSummaries(IQueryBuilder $qb): array {
+	private function fetchSummaries(string $userId, IQueryBuilder $qb): array {
 		$result = $qb->executeQuery();
 		/** @var list<array<string, string|int|bool|null>> $rows */
 		$rows = $result->fetchAll();
 		$result->closeCursor();
+		$updates = $this->findUpdateFacts($userId, array_map(static fn (array $row): string => (string)$row['message_id'], $rows));
 		$summaries = [];
 		foreach ($rows as $row) {
 			$canRetry = (int)$row['can_retry'] === 1;
 			$hasResponse = (int)$row['has_response'] === 1;
 			// Not columns of the entity, which refuses any it does not declare.
 			unset($row['can_retry'], $row['has_response']);
-			$summaries[] = new MessageSummary($this->mapRowToEntity($row), $canRetry, $hasResponse);
+			$message = $this->mapRowToEntity($row);
+			$facts = $updates[$message->getMessageId()] ?? null;
+			$summaries[] = new MessageSummary(
+				$message,
+				$canRetry,
+				$hasResponse,
+				$message->getStatus() === ProcessedMessage::STATUS_RELATED ? $facts['state'] ?? null : null,
+				$message->getDiscarded() || ($facts['restorable'] ?? false),
+			);
 		}
 		return $summaries;
 	}
 
-	private function applyFilter(IQueryBuilder $qb, string $filter): void {
+	/**
+	 * What became of the updates these emails proposed.
+	 *
+	 * `state` is what the email still has: pending, else applied, else rejected.
+	 * One that waits on a booking the user put away is nothing to act on, but it
+	 * does wait, so the email does not count as rejected either: null.
+	 * `restorable` is whether the user rejected one that can be taken up again.
+	 *
+	 * @param list<string> $messageIds of one page
+	 * @return array<string, array{state: string|null, restorable: bool}>
+	 */
+	private function findUpdateFacts(string $userId, array $messageIds): array {
+		if ($messageIds === []) {
+			return [];
+		}
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('u.source_message_id', 'u.state', 'u.reason', 'b.review_state')
+			->from('travelmanager_updates', 'u')
+			->innerJoin('u', 'travelmanager_bookings', 'b', $qb->expr()->andX(
+				$qb->expr()->eq('b.id', 'u.booking_id'),
+				$qb->expr()->eq('b.user_id', 'u.user_id'),
+			))
+			->where($qb->expr()->eq('u.user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->in('u.source_message_id', $qb->createNamedParameter($messageIds, IQueryBuilder::PARAM_STR_ARRAY)));
+		$result = $qb->executeQuery();
+		/** @var list<array{source_message_id: string, state: string, reason: ?string, review_state: string}> $rows */
+		$rows = $result->fetchAll();
+		$result->closeCursor();
+
+		$found = [];
+		foreach ($rows as $row) {
+			$isLive = in_array($row['review_state'], [Booking::REVIEW_DRAFT, Booking::REVIEW_CONFIRMED], true);
+			$isPending = $row['state'] === BookingUpdate::STATE_PENDING;
+			$found[$row['source_message_id']][] = [
+				'state' => $isPending && !$isLive ? 'waiting_unseen' : $row['state'],
+				'restorable' => $isLive && $row['state'] === BookingUpdate::STATE_REJECTED && $row['reason'] === null,
+			];
+		}
+		$facts = [];
+		foreach ($found as $messageId => $updates) {
+			$states = array_column($updates, 'state');
+			$facts[$messageId] = [
+				'state' => match (true) {
+					in_array(BookingUpdate::STATE_PENDING, $states, true) => BookingUpdate::STATE_PENDING,
+					in_array(BookingUpdate::STATE_APPLIED, $states, true) => BookingUpdate::STATE_APPLIED,
+					in_array('waiting_unseen', $states, true) => null,
+					default => BookingUpdate::STATE_REJECTED,
+				},
+				'restorable' => in_array(true, array_column($updates, 'restorable'), true),
+			];
+		}
+		return $facts;
+	}
+
+	/**
+	 * Which email each of these Message-IDs is, as far as the ledger has them.
+	 *
+	 * @param list<string> $messageIds
+	 * @return array<string, array{id: int, subject: string|null}>
+	 */
+	public function findSubjects(string $userId, array $messageIds): array {
+		$subjects = [];
+		foreach (array_chunk($messageIds, 500) as $slice) {
+			$qb = $this->db->getQueryBuilder();
+			$qb->select('id', 'message_id', 'subject')
+				->from($this->getTableName())
+				->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+				->andWhere($qb->expr()->in('message_id', $qb->createNamedParameter($slice, IQueryBuilder::PARAM_STR_ARRAY)));
+			$result = $qb->executeQuery();
+			/** @var list<array{id: string|int, message_id: string, subject: ?string}> $rows */
+			$rows = $result->fetchAll();
+			$result->closeCursor();
+			foreach ($rows as $row) {
+				$subjects[$row['message_id']] = ['id' => (int)$row['id'], 'subject' => $row['subject']];
+			}
+		}
+		return $subjects;
+	}
+
+	private function applyFilter(IQueryBuilder $qb, string $userId, string $filter): void {
 		if ($filter === 'all') {
 			return;
 		}
@@ -163,6 +251,7 @@ class ProcessedMessageMapper extends QBMapper {
 			$qb->andWhere($qb->expr()->orX(
 				$qb->expr()->eq('discarded', $qb->createNamedParameter(true, IQueryBuilder::PARAM_BOOL)),
 				$qb->expr()->eq('status', $qb->createNamedParameter(ProcessedMessage::STATUS_UNMATCHED)),
+				$this->isRejected($qb, $userId),
 			))
 				->andWhere($qb->expr()->notIn('status', $qb->createNamedParameter(
 					self::FILTER_STATUSES['waiting'],
@@ -177,6 +266,31 @@ class ProcessedMessageMapper extends QBMapper {
 		if ($filter !== 'waiting') {
 			$qb->andWhere($qb->expr()->eq('discarded', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL)));
 		}
+		if ($filter === 'bookings') {
+			$qb->andWhere('NOT ' . $this->isRejected($qb, $userId));
+		}
+	}
+
+	/**
+	 * Whether an email is about bookings the user has and nothing came of it: every
+	 * update it proposed was rejected. Derived rather than written to `discarded`, so
+	 * that taking a rejection back needs no second write. An email that also created a
+	 * booking is not `related`, and stays.
+	 */
+	private function isRejected(IQueryBuilder $qb, string $userId): string {
+		$withUpdate = function (string $comparison) use ($qb, $userId): string {
+			$update = $this->db->getQueryBuilder();
+			$update->select('u.source_message_id')
+				->from('travelmanager_updates', 'u')
+				// Named on the outer query, which is the one that runs.
+				->where($update->expr()->eq('u.user_id', $qb->createNamedParameter($userId)))
+				->andWhere($update->getColumnName('u.state') . $comparison . '\'' . BookingUpdate::STATE_REJECTED . '\'');
+			return '(' . $update->getSQL() . ')';
+		};
+		$messageId = $qb->getColumnName('message_id');
+		return '(' . $qb->getColumnName('status') . ' = \'' . ProcessedMessage::STATUS_RELATED . '\''
+			. ' AND ' . $messageId . ' IN ' . $withUpdate(' = ')
+			. ' AND ' . $messageId . ' NOT IN ' . $withUpdate(' <> ') . ')';
 	}
 
 	private function applyOrder(IQueryBuilder $qb, MessageListQuery $query): void {

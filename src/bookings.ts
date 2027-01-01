@@ -269,19 +269,21 @@ export const bookingListParams = (params: Omit<BookingListParams, 'today'>): Boo
  * @param filter the chip's key
  * @param booking the open booking
  * @param hasPossibleDuplicate whether it is live and has another live booking to settle
+ * @param hasPendingUpdate whether it is live and has an update to decide on
  */
 export const passesReviewFilter = (
 	filter: string,
 	booking: Pick<BookingBase, 'reviewState'>,
 	hasPossibleDuplicate: boolean,
+	hasPendingUpdate: boolean,
 ): boolean => {
 	switch (filter) {
 	case 'all':
 		return true
 	case 'review':
-		return booking.reviewState === 'draft' || hasPossibleDuplicate
+		return booking.reviewState === 'draft' || hasPossibleDuplicate || hasPendingUpdate
 	case 'settled':
-		return booking.reviewState === 'confirmed' && !hasPossibleDuplicate
+		return booking.reviewState === 'confirmed' && !hasPossibleDuplicate && !hasPendingUpdate
 	case 'put_away':
 		return booking.reviewState === 'archived' || booking.reviewState === 'discarded'
 	default:

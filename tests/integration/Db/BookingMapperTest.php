@@ -152,6 +152,47 @@ final class BookingMapperTest extends MapperTestCase {
 		self::assertNotContains($discardedThird, self::ids($this->bookings->findLiveGroupMembers(self::USER, [1], [])));
 	}
 
+	public function testAnUpdateToDecideOnPutsALiveBookingInReview(): void {
+		$pending = $this->booking();
+		$everything = $this->booking(['reviewState' => 'draft', 'duplicateGroupId' => 1]);
+		$partner = $this->booking(['duplicateGroupId' => 1]);
+		$decided = $this->booking();
+		$archived = $this->booking(['reviewState' => 'archived']);
+		$discarded = $this->booking(['reviewState' => 'discarded']);
+		$theirs = $this->booking();
+		foreach ([$pending, $pending, $everything, $archived, $discarded] as $booking) {
+			$this->update($booking);
+		}
+		$this->update($decided, ['state' => 'applied']);
+		$this->update($decided, ['state' => 'rejected']);
+		// Another user's row is no reason, whatever booking it names.
+		$this->update($theirs, [], self::OTHER);
+
+		// Two updates, or three reasons at once, list a booking once.
+		self::assertSame([$pending, $everything, $partner], $this->listed(filter: 'review'));
+		self::assertSame([$decided, $theirs], $this->listed(filter: 'settled'));
+		self::assertSame([$archived, $discarded], $this->listed(filter: 'put_away'));
+		$marked = array_filter(
+			$this->bookings->findPage(self::USER, ListQuery::bookings()),
+			static fn (\JsonSerializable $row): bool => $row->jsonSerialize()['hasPendingUpdate'],
+		);
+		self::assertSame([$pending, $everything], self::ids(array_values($marked)));
+	}
+
+	public function testEveryBookingIsInExactlyOneOfTheThreeChips(): void {
+		foreach (['draft', 'confirmed', 'discarded', 'archived'] as $index => $reviewState) {
+			foreach ([null, $index + 1] as $group) {
+				foreach ([false, true] as $hasUpdate) {
+					$booking = $this->booking(['reviewState' => $reviewState, 'duplicateGroupId' => $group]);
+					$hasUpdate && $this->update($booking);
+				}
+			}
+		}
+		$shared = [...$this->listed(filter: 'review'), ...$this->listed(filter: 'settled'), ...$this->listed(filter: 'put_away')];
+		sort($shared);
+		self::assertSame($this->listed(), $shared);
+	}
+
 	public function testTripScopes(): void {
 		$trip = $this->trip('Here');
 		$elsewhere = $this->trip('Elsewhere');

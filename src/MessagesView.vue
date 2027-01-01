@@ -30,6 +30,7 @@ import {
 import { isOpen, messagesList, openDetail, route } from './navigation'
 import { refusalMessage } from './backup'
 import { messagesWindow, reload, summary } from './store'
+import { updateState } from './updates'
 import { useListView } from './useListView'
 import { useOpenedRecord } from './useOpenedRecord'
 
@@ -101,7 +102,11 @@ const listSettled = useListView(messagesWindow, () => ({
 // and its row is the only place its prompt and response are shown. Opening it
 // clears the filter, as in BookingsView.
 const filterChecked = useOpenedRecord((record) => {
-	if (record.type === 'message' && !passesMessageFilter(filter.value, record.data.message)) {
+	if (record.type !== 'message') {
+		return
+	}
+	const { message, updates } = record.data
+	if (!passesMessageFilter(filter.value, { ...message, updateState: updateState(updates) })) {
 		filter.value = 'all'
 	}
 })

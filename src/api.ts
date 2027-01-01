@@ -146,6 +146,8 @@ export interface Booking extends BookingBase {
 export interface BookingSummary extends BookingBase {
 	/** Another booking that is neither discarded nor archived may be the same one. */
 	hasPossibleDuplicate: boolean
+	/** It is neither discarded nor archived, and a later email's update waits for a decision. */
+	hasPendingUpdate: boolean
 }
 
 /** A booking as the calendar draws it: its legs are in the details. */
@@ -161,6 +163,9 @@ export interface Page<T> {
 	offset: number
 	limit: number
 }
+
+/** What became of an update a later email proposed for a booking. */
+export type UpdateState = 'pending' | 'applied' | 'rejected'
 
 /** One PDF attachment of an email, as recorded when the email was read. */
 export interface MessageAttachment {
@@ -216,12 +221,44 @@ export interface MessageSummary {
 	attachments: MessageAttachment[]
 	sentAt: string | null
 	processedAt: string | null
+	/** What became of what an email about a booking you have proposed; null without an update. */
+	updateState: UpdateState | null
+	/** There is something to restore: the discarded flag, or an update the user rejected. */
+	canRestore: boolean
 }
 
 /** A message in full. */
-export interface Message extends Omit<MessageSummary, 'hasResponse'> {
+export interface Message extends Omit<MessageSummary, 'hasResponse' | 'updateState' | 'canRestore'> {
 	/** Raw model output from the last attempt (truncated server-side). */
 	lastResponse: string | null
+}
+
+/** One change an update makes. */
+export interface UpdateChange {
+	/** field / cancel_booking / cancel_leg / add_passenger / replace_legs / add_leg */
+	kind: string
+	/** A header field, or a dot-separated place in the details: `segments.0.seat`. */
+	path: string
+	before: unknown
+	after: unknown
+	/** Set on a change that is shown but not made: when the newer email that decided it was sent. */
+	replacedAt?: string
+}
+
+/** What a later email says about a booking, and what became of it. */
+export interface BookingUpdate {
+	id: number
+	bookingId: number
+	state: UpdateState
+	/** Why a rejected one closed itself, 'replaced' or 'nothing_new'; null when the user rejected it. */
+	reason: string | null
+	sentAt: string | null
+	decidedAt: string | null
+	/** The email, unless it is gone. */
+	message: { id: number, subject: string | null } | null
+	canUndo: boolean
+	/** Only while pending, and only with the booking. The token goes back with Apply. */
+	plan: { changes: UpdateChange[], replaced: UpdateChange[], token: string } | null
 }
 
 /** What a trip is for. Open to growth — see Trip::TYPES server-side. */
@@ -256,6 +293,8 @@ export interface BookingDetail {
 	/** Other live bookings it may be the same as. */
 	duplicates: BookingSummary[]
 	trip: TripSummary | null
+	/** Those to decide on, oldest first, then the decided ones, newest first. */
+	updates: BookingUpdate[]
 }
 
 /** A trip with its bookings in travel order. */
@@ -272,11 +311,13 @@ export interface MessageDetail {
 	relatedBookings: BookingSummary[]
 	/** Live bookings that those it created may be the same as. */
 	duplicates: BookingSummary[]
+	/** What it proposed for bookings the user has, without the plans. */
+	updates: BookingUpdate[]
 }
 
 /** The counts the client cannot make, since it holds only the loaded pages. */
 export interface Summary {
-	/** Drafts and possible duplicates, each booking once. */
+	/** Drafts, possible duplicates and bookings with an update to decide on, each once. */
 	bookingsToReview: number
 	messagesNeedingAttention: number
 	bookingTypes: string[]

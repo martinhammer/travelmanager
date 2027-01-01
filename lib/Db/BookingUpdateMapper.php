@@ -46,6 +46,25 @@ class BookingUpdateMapper extends QBMapper {
 	}
 
 	/**
+	 * The bookings one email has updates for, applied and rejected ones included.
+	 *
+	 * @return list<int>
+	 */
+	public function findBookingIdsOfMessage(string $userId, string $messageId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->selectDistinct('booking_id')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->eq('source_message_id', $qb->createNamedParameter($messageId)))
+			->orderBy('booking_id', 'ASC');
+		$result = $qb->executeQuery();
+		/** @var list<array{booking_id: string|int}> $rows */
+		$rows = $result->fetchAll();
+		$result->closeCursor();
+		return array_map(static fn (array $row): int => (int)$row['booking_id'], $rows);
+	}
+
+	/**
 	 * Move an update to another state, **only if it is still in the one it was read
 	 * in**, as requeueForRetry() does for a message.
 	 *

@@ -14,12 +14,7 @@ use OCA\TravelManager\Service\BookingMatcher;
 use OCA\TravelManager\Service\BookingService;
 use OCA\TravelManager\Service\BookingUpdateService;
 use OCA\TravelManager\Service\Dto\AppliedExtraction;
-use OCA\TravelManager\Service\Dto\AppliedUpdate;
-use OCA\TravelManager\Service\Dto\BookingState;
-use OCA\TravelManager\Service\Dto\ExtractedUpdate;
-use OCA\TravelManager\Service\Dto\UpdateChange;
 use OCA\TravelManager\Service\ExtractionService;
-use OCA\TravelManager\Service\FieldAges;
 use OCA\TravelManager\Service\UpdatePlanner;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -111,24 +106,21 @@ final class BookingUpdateServiceTest extends MapperTestCase {
 		$this->assertSame($state !== 'applied', $row?->getChanges() === null);
 	}
 
-	/** The token the card would show: planned here as the read side will. */
+	/**
+	 * What the booking's panel is given.
+	 *
+	 * @return list<array<string, mixed>>
+	 */
+	private function shown(int $bookingId): array {
+		return $this->updateService->updatesOf($this->bookings->find($bookingId, self::USER));
+	}
+
+	/** The token the card shows, or '' without a card. */
 	private function token(string $messageId): string {
 		$row = $this->row($messageId);
 		$this->assertNotNull($row);
-		$booking = $this->bookings->find($row->getBookingId(), self::USER);
-		$entries = array_map(ExtractedUpdate::fromJson(...), json_decode($row->getExtracted(), true));
-		$applied = [];
-		foreach ($this->updates->findForBooking(self::USER, $row->getBookingId()) as $other) {
-			if ($other->getState() === 'applied') {
-				$applied[] = new AppliedUpdate((string)$other->getSentAt()?->format('Y-m-d\TH:i:s'), array_values(array_filter(array_map(UpdateChange::fromJson(...), json_decode((string)$other->getChanges(), true)))));
-			}
-		}
-		return (new UpdatePlanner(new BookingMatcher()))->plan(
-			new BookingState($booking->getType(), $booking->getStatus(), $booking->getProvider(), $booking->getBookingReference(), $booking->getConfirmationNumber(), $booking->decodedDetails()),
-			$entries,
-			$row->getSentAt()?->format('Y-m-d\TH:i:s'),
-			new FieldAges('2027-02-01T10:00:00', $applied),
-		)->token;
+		$shown = array_column($this->shown($row->getBookingId()), 'plan', 'id');
+		return $shown[$row->getId()]['token'] ?? '';
 	}
 
 	private function apply(string $messageId): Booking {
@@ -351,6 +343,85 @@ final class BookingUpdateServiceTest extends MapperTestCase {
 		$this->read(self::FIRST, self::legs(self::leg('2027-05-25T11:00:00')));
 
 		$this->assertState(self::FIRST, 'pending');
+	}
+
+	public function testThePanelGetsWhatToDecideFirstAndThenWhatWasDecided(): void {
+		$third = '<third@example.com>';
+		$this->message(['messageId' => $third, 'sentAt' => '2027-03-05 10:00:00', 'subject' => 'Your seat', 'bodyText' => 'Hello']);
+		$id = $this->original();
+		$this->read(self::FIRST, self::legs(self::leg('2027-05-25T11:00:00')));
+		$this->read(self::SECOND, self::legs(self::leg('2027-05-25T12:00:00')));
+		$this->read($third, self::legs(self::leg('2027-05-25T12:00:00', ['arrivalLocal' => '2027-05-25T14:00:00'])));
+		$ids = [$this->id(self::FIRST), $this->id(self::SECOND), $this->id($third)];
+
+		// Only what was decided replaces anything, so all three wait, oldest first.
+		$this->assertSame($ids, array_column($this->shown($id), 'id'));
+		$this->apply(self::SECOND);
+
+		$rows = $this->shown($id);
+		$this->assertSame([$ids[2], $ids[1], $ids[0]], array_column($rows, 'id'));
+		$this->assertSame(['pending', 'applied', 'rejected'], array_column($rows, 'state'));
+		$this->assertSame([null, null, 'replaced'], array_column($rows, 'reason'));
+		$this->assertSame([false, true, false], array_column($rows, 'canUndo'));
+		$this->assertSame('Your seat', $rows[0]['message']['subject'] ?? null);
+		$this->assertSame('2027-03-05T10:00:00+00:00', $rows[0]['sentAt']);
+		$this->assertSame(
+			[['kind' => 'field', 'path' => 'segments.0.arrivalLocal', 'before' => null, 'after' => '2027-05-25T14:00:00']],
+			$rows[0]['plan']['changes'] ?? null,
+		);
+		$this->assertSame([null, null], [$rows[1]['plan'], $rows[2]['plan']]);
+	}
+
+	public function testAReplacedValueSaysWhichEmailDecidedIt(): void {
+		$id = $this->original();
+		$this->read(self::SECOND, self::legs(self::leg('2027-05-25T12:00:00')));
+		$this->apply(self::SECOND);
+		// Older, so its time is out of date; its seat is news all the same.
+		$this->read(self::FIRST, self::legs(self::leg('2027-05-25T11:00:00', ['seat' => '12A'])));
+
+		$plan = $this->shown($id)[0]['plan'] ?? [];
+		$this->assertNotSame([], $plan['changes']);
+		$this->assertSame(['segments.0.departureLocal'], array_column($plan['replaced'], 'path'));
+		$this->assertSame(['2027-03-03T10:00:00+00:00'], array_column($plan['replaced'], 'replacedAt'));
+	}
+
+	public function testABookingPutAwayShowsNothingToDecide(): void {
+		$id = $this->original();
+		$this->read(self::FIRST, self::legs(self::leg('2027-05-25T11:00:00')));
+		$this->apply(self::FIRST);
+		$this->read(self::SECOND, self::legs(self::leg('2027-05-25T12:00:00')));
+		$this->assertCount(2, $this->shown($id));
+
+		$this->service->setReviewState(self::USER, $id, 'archived');
+
+		$rows = $this->shown($id);
+		$this->assertSame(['applied'], array_column($rows, 'state'));
+		// Undo is refused on it as well.
+		$this->assertSame([false], array_column($rows, 'canUndo'));
+	}
+
+	public function testAnUpdateWithNothingInItIsLeftOutAndReadingWritesNothing(): void {
+		$id = $this->original();
+		$empty = $this->update($id, ['sourceMessageId' => self::FIRST]);
+
+		$this->assertSame([], $this->shown($id));
+		$this->assertSame('pending', $this->updates->find($empty, self::USER)->getState());
+	}
+
+	public function testAnEmailListsItsOwnUpdatesWithoutThePlans(): void {
+		$id = $this->original();
+		$this->read(self::FIRST, self::legs(self::leg('2027-05-25T11:00:00')));
+		$this->read(self::SECOND, self::legs(self::leg('2027-05-25T12:00:00')));
+		$message = $this->messages->findByMessageId(self::USER, self::FIRST);
+		$this->assertNotNull($message);
+
+		$rows = $this->updateService->updatesFrom($message);
+
+		$this->assertSame([[$this->id(self::FIRST), $id, 'pending', null]], array_map(
+			static fn (array $row): array => [$row['id'], $row['bookingId'], $row['state'], $row['plan']],
+			$rows,
+		));
+		$this->assertSame($message->getId(), $rows[0]['message']['id'] ?? null);
 	}
 
 	public function testReopeningARejectedUpdateFindsOutWhetherItStillSaysAnything(): void {

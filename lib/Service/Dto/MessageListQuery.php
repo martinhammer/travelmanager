@@ -10,7 +10,7 @@ namespace OCA\TravelManager\Service\Dto;
  */
 final class MessageListQuery {
 	/**
-	 * @param string $filter a message status, or all / attention / waiting / discarded
+	 * @param string $filter one of ListQuery::MESSAGE_FILTERS
 	 * @param string $direction asc or desc
 	 */
 	public function __construct(

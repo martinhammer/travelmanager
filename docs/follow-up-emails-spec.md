@@ -535,6 +535,15 @@ shows the message of a 400 and nothing else.
 - `GET /api/summary`: **`bookingsToReview`** (the `review` count) replaces
   `draftBookings` and `possibleDuplicates`. `messagesNeedingAttention` is unchanged.
 
+*Built:*
+- `updateState` is null too when one update was rejected and another waits on a
+  booking that is put away, since the email is then not under Discarded.
+- The message's `updates` leave out what the booking's do: a pending one on a booking
+  that is put away, or with nothing in it.
+- `order_legs` is never in a plan as sent: it is bookkeeping for Undo.
+- The source message already had `sentAt`. For a forwarded email that is when it
+  arrived, while an update's `sentAt` is when the original was sent (§6.3).
+
 `GET` never writes. If a planner change after an app upgrade leaves a `pending` row
 with nothing in it, the detail endpoint leaves it out; the next write corrects it.
 

@@ -388,6 +388,10 @@ class BookingMapper extends QBMapper {
 			$qb->createFunction('CASE WHEN ' . $this->hasPossibleDuplicate($qb) . ' THEN 1 ELSE 0 END'),
 			'has_possible_duplicate',
 		)
+			->selectAlias(
+				$qb->createFunction('CASE WHEN ' . $this->hasPendingUpdate($qb) . ' THEN 1 ELSE 0 END'),
+				'has_pending_update',
+			)
 			->from($this->getTableName(), 'b')
 			->where($qb->expr()->eq('b.user_id', $qb->createNamedParameter($userId)));
 		return $qb;
@@ -404,9 +408,10 @@ class BookingMapper extends QBMapper {
 		$summaries = [];
 		foreach ($rows as $row) {
 			$duplicate = (int)$row['has_possible_duplicate'] === 1;
-			// Not a column of the entity, which refuses any it does not declare.
-			unset($row['has_possible_duplicate']);
-			$summaries[] = new BookingSummary($this->mapRowToEntity($row), $duplicate, $withDetails);
+			$update = (int)$row['has_pending_update'] === 1;
+			// Not columns of the entity, which refuses any it does not declare.
+			unset($row['has_possible_duplicate'], $row['has_pending_update']);
+			$summaries[] = new BookingSummary($this->mapRowToEntity($row), $duplicate, $update, $withDetails);
 		}
 		return $summaries;
 	}
@@ -422,15 +427,17 @@ class BookingMapper extends QBMapper {
 				$qb->andWhere('NOT (' . $this->isLive($qb, 'b') . ')');
 				break;
 			case 'review':
-				// Both halves are true of live bookings only.
+				// Each of these is true of live bookings only.
 				$qb->andWhere($qb->expr()->orX(
 					$qb->expr()->eq('b.review_state', $qb->createNamedParameter(Booking::REVIEW_DRAFT)),
 					$this->hasPossibleDuplicate($qb),
+					$this->hasPendingUpdate($qb),
 				));
 				break;
 			case 'settled':
 				$qb->andWhere($qb->expr()->eq('b.review_state', $qb->createNamedParameter(Booking::REVIEW_CONFIRMED)))
-					->andWhere('NOT ' . $this->hasPossibleDuplicate($qb));
+					->andWhere('NOT ' . $this->hasPossibleDuplicate($qb))
+					->andWhere('NOT ' . $this->hasPendingUpdate($qb));
 				break;
 		}
 
@@ -575,5 +582,16 @@ class BookingMapper extends QBMapper {
 		return '(' . $qb->expr()->isNotNull('b.duplicate_group_id')
 			. ' AND ' . $this->isLive($qb, 'b')
 			. ' AND EXISTS (' . $other->getSQL() . '))';
+	}
+
+	/** Whether live booking `b` has an update the user has yet to decide on. */
+	private function hasPendingUpdate(IQueryBuilder $qb): string {
+		$update = $this->db->getQueryBuilder();
+		$update->select('u.id')
+			->from('travelmanager_updates', 'u')
+			->where($update->expr()->eq('u.user_id', 'b.user_id'))
+			->andWhere($update->expr()->eq('u.booking_id', 'b.id'))
+			->andWhere($update->getColumnName('u.state') . ' = \'' . BookingUpdate::STATE_PENDING . '\'');
+		return '(' . $this->isLive($qb, 'b') . ' AND EXISTS (' . $update->getSQL() . '))';
 	}
 }

@@ -53,8 +53,9 @@ useOpenedRecord((record) => {
 	if (record.type !== 'booking') {
 		return
 	}
-	const { booking, duplicates } = record.data
-	if (!passesReviewFilter(filter.value, booking, duplicates.length > 0)) {
+	const { booking, duplicates, updates } = record.data
+	const hasPendingUpdate = updates.some((update) => update.state === 'pending')
+	if (!passesReviewFilter(filter.value, booking, duplicates.length > 0, hasPendingUpdate)) {
 		filter.value = 'all'
 	}
 	if (type.value !== 'all' && type.value !== booking.type) {

@@ -16,11 +16,15 @@ use OCA\TravelManager\Db\ProcessedMessage;
 final class MessageSummary implements \JsonSerializable {
 	/**
 	 * @param ProcessedMessage $message loaded without body_text and last_response
+	 * @param string|null $updateState of an email about bookings the user has: pending, applied or rejected
+	 * @param bool $canRestore whether there is something to restore: the user discarded it, or rejected an update
 	 */
 	public function __construct(
 		private readonly ProcessedMessage $message,
 		private readonly bool $canRetry,
 		private readonly bool $hasResponse,
+		private readonly ?string $updateState = null,
+		private readonly bool $canRestore = false,
 	) {
 	}
 
@@ -32,6 +36,8 @@ final class MessageSummary implements \JsonSerializable {
 		unset($row['lastResponse']);
 		$row['canRetry'] = $this->canRetry;
 		$row['hasResponse'] = $this->hasResponse;
+		$row['updateState'] = $this->updateState;
+		$row['canRestore'] = $this->canRestore;
 		return $row;
 	}
 }

@@ -81,8 +81,90 @@ final class ProcessedMessageMapperTest extends MapperTestCase {
 		self::assertSame([], $this->listed(filter: 'bookings'));
 	}
 
+	/**
+	 * @return array{int, string|null, bool} the message's id, and its two facts as a list row has them
+	 */
+	private function about(string $status, array $message, array ...$updates): array {
+		static $n = 0;
+		$messageId = '<about-' . (string)(++$n) . '@example.com>';
+		$id = $this->message(['messageId' => $messageId, 'status' => $status] + $message);
+		foreach ($updates as [$bookingId, $state, $reason]) {
+			$this->update($bookingId, ['sourceMessageId' => $messageId, 'state' => $state, 'reason' => $reason]);
+		}
+		$row = $this->messages->findSummaryByMessageId(self::USER, $messageId)?->jsonSerialize();
+		return [$id, $row['updateState'] ?? null, $row['canRestore'] ?? null];
+	}
+
+	public function testAnEmailWhoseEveryUpdateWasRejectedIsDiscarded(): void {
+		$live = $this->booking();
+		$other = $this->booking(['reviewState' => 'draft']);
+		$away = $this->booking(['reviewState' => 'archived']);
+		// status, flags, updates; then the filter, updateState and canRestore
+		$cases = [
+			['related', [], [], 'bookings', null, false],
+			['related', [], [[$live, 'pending', null]], 'bookings', 'pending', false],
+			['related', [], [[$live, 'applied', null]], 'bookings', 'applied', false],
+			['related', [], [[$live, 'rejected', null]], 'discarded', 'rejected', true],
+			// It closed itself: there is nothing to take up again.
+			['related', [], [[$live, 'rejected', 'nothing_new']], 'discarded', 'rejected', false],
+			['related', [], [[$live, 'rejected', null], [$other, 'rejected', 'replaced']], 'discarded', 'rejected', true],
+			// One of two is not every one.
+			['related', [], [[$live, 'rejected', null], [$other, 'pending', null]], 'bookings', 'pending', true],
+			['related', [], [[$live, 'rejected', null], [$other, 'applied', null]], 'bookings', 'applied', true],
+			['related', [], [[$live, 'applied', null], [$other, 'pending', null]], 'bookings', 'pending', false],
+			// On a booking that is put away there is nothing to do, but it does wait.
+			['related', [], [[$away, 'pending', null]], 'bookings', null, false],
+			['related', [], [[$live, 'rejected', null], [$away, 'pending', null]], 'bookings', null, true],
+			['related', [], [[$away, 'rejected', null]], 'discarded', 'rejected', false],
+			// It created a booking of its own, so it stays with the bookings.
+			['processed', [], [[$live, 'rejected', null]], 'bookings', null, true],
+			['related', ['discarded' => true], [[$live, 'applied', null]], 'discarded', 'applied', true],
+			['dropped', ['discarded' => true], [], 'discarded', null, true],
+			['unmatched', [], [], 'discarded', null, false],
+			// A retry puts it back in the queue before its rejected update goes.
+			['queued', [], [[$live, 'rejected', null]], 'waiting', null, true],
+		];
+		$expected = ['waiting' => [], 'attention' => [], 'bookings' => [], 'no_booking' => [], 'discarded' => []];
+		foreach ($cases as $index => [$status, $flags, $updates, $filter, $state, $canRestore]) {
+			[$id, $actualState, $actualRestore] = $this->about($status, $flags, ...$updates);
+			self::assertSame([$state, $canRestore], [$actualState, $actualRestore], 'case ' . (string)$index);
+			$expected[$filter][] = $id;
+		}
+		foreach ($expected as $filter => $ids) {
+			self::assertSame($ids, $this->listed(filter: $filter), $filter);
+		}
+	}
+
+	public function testAnotherUsersUpdateDoesNotTouchAnEmailWithTheSameId(): void {
+		$mine = $this->message(['messageId' => '<shared@example.com>', 'status' => 'related']);
+		$this->update($this->booking([], self::OTHER), ['sourceMessageId' => '<shared@example.com>', 'state' => 'rejected'], self::OTHER);
+
+		self::assertSame([$mine], $this->listed(filter: 'bookings'));
+		self::assertSame([], $this->listed(filter: 'discarded'));
+		$row = $this->messages->findSummaryByMessageId(self::USER, '<shared@example.com>')?->jsonSerialize();
+		self::assertSame([null, false], [$row['updateState'] ?? null, $row['canRestore'] ?? null]);
+	}
+
+	public function testFindsTheSubjectsOfSeveralEmails(): void {
+		$a = $this->message(['messageId' => '<a@example.com>', 'subject' => 'New times']);
+		$b = $this->message(['messageId' => '<b@example.com>']);
+		$this->message(['messageId' => '<theirs@example.com>'], self::OTHER);
+
+		$found = $this->messages->findSubjects(self::USER, ['<a@example.com>', '<b@example.com>', '<theirs@example.com>']);
+		ksort($found);
+		self::assertSame([
+			'<a@example.com>' => ['id' => $a, 'subject' => 'New times'],
+			'<b@example.com>' => ['id' => $b, 'subject' => null],
+		], $found);
+		self::assertSame([], $this->messages->findSubjects(self::USER, []));
+	}
+
 	public function testEveryMessageIsInExactlyOneFilter(): void {
+		$booking = $this->booking();
 		foreach (ProcessedMessage::STATUS_ORDER as $status) {
+			foreach (['pending', 'applied', 'rejected'] as $state) {
+				$this->about($status, [], [$booking, $state, null]);
+			}
 			$this->message(['status' => $status]);
 			$this->message(['status' => $status, 'discarded' => true]);
 		}

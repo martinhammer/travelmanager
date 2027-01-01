@@ -9,6 +9,7 @@ use OCA\TravelManager\Db\BookingMapper;
 use OCA\TravelManager\Db\BookingUpdate;
 use OCA\TravelManager\Db\BookingUpdateMapper;
 use OCA\TravelManager\Db\ColumnText;
+use OCA\TravelManager\Db\ProcessedMessage;
 use OCA\TravelManager\Db\ProcessedMessageMapper;
 use OCA\TravelManager\Exception\UpdateRefusedException;
 use OCA\TravelManager\Service\Dto\AppliedUpdate;
@@ -28,7 +29,9 @@ use OCP\IDBConnection;
  *
  * Every write locks the booking first, so that two tabs, or a tab and the
  * background job, take turns. It ends with refresh(), because what one update
- * still has to say depends on the others.
+ * still has to say depends on the others. Reading writes nothing.
+ *
+ * @psalm-import-type TravelManagerBookingUpdate from \OCA\TravelManager\ResponseDefinitions
  */
 class BookingUpdateService {
 	private const DATE_FORMAT = 'Y-m-d\TH:i:s';
@@ -210,8 +213,7 @@ class BookingUpdateService {
 			if (array_pop($applied)?->getId() !== $update->getId()) {
 				throw new UpdateRefusedException('Only the latest update applied to a booking can be undone. Undo the newer one first.');
 			}
-			$changes = self::changes($update);
-			$before = $changes === null ? null : $this->planner->undo(self::state($booking), $changes);
+			$before = $this->before($update, self::state($booking));
 			if ($before === null) {
 				throw new UpdateRefusedException('The booking has changed since this update was applied, so it cannot be undone.');
 			}
@@ -229,7 +231,7 @@ class BookingUpdateService {
 		$this->db->beginTransaction();
 		try {
 			$booking = $this->lock($userId, $bookingId);
-			if (!in_array($booking->getReviewState(), [Booking::REVIEW_DRAFT, Booking::REVIEW_CONFIRMED], true)) {
+			if (!self::isLive($booking)) {
 				throw new UpdateRefusedException('This booking is ' . $booking->getReviewState() . '. Restore it first.');
 			}
 			$all = $this->updateMapper->findForBooking($userId, $bookingId);
@@ -262,7 +264,118 @@ class BookingUpdateService {
 		return 'This update was changed in the meantime. Reload the booking to see it as it is now.';
 	}
 
+	/* ------------------------------------------------------------- what is shown */
+
+	/**
+	 * A booking's updates: those to decide on, oldest first, then the decided ones,
+	 * newest first. On a booking that is put away there is nothing to decide.
+	 *
+	 * @return list<TravelManagerBookingUpdate>
+	 */
+	public function updatesOf(Booking $booking): array {
+		$userId = $booking->getUserId();
+		$all = $this->updateMapper->findForBooking($userId, $booking->getId());
+		if ($all === []) {
+			return [];
+		}
+		$isLive = self::isLive($booking);
+		$state = self::state($booking);
+		$ages = $this->ages($booking, $all);
+		$applied = self::applied($all);
+		$latest = array_pop($applied)?->getId();
+		$messages = $this->messageMapper->findSubjects($userId, array_values(array_unique(
+			array_map(static fn (BookingUpdate $update): string => $update->getSourceMessageId(), $all),
+		)));
+		$pending = [];
+		$decided = [];
+		foreach ($all as $update) {
+			$isPending = $update->getState() === BookingUpdate::STATE_PENDING;
+			$plan = $isPending && $isLive ? $this->planFor($update, $state, $ages) : null;
+			// An upgrade can leave a pending row with nothing in it; the next write
+			// to the booking settles it.
+			if ($isPending && ($plan === null || $plan->changes === [])) {
+				continue;
+			}
+			$row = [
+				'id' => $update->getId(),
+				'bookingId' => $update->getBookingId(),
+				'state' => $update->getState(),
+				'reason' => $update->getReason(),
+				'sentAt' => $update->getSentAt()?->format(\DateTimeInterface::ATOM),
+				'decidedAt' => $update->getDecidedAt()?->format(\DateTimeInterface::ATOM),
+				'message' => $messages[$update->getSourceMessageId()] ?? null,
+				'canUndo' => $isLive && $update->getId() === $latest && $this->before($update, $state) !== null,
+				'plan' => $plan === null ? null : [
+					'changes' => self::shown($plan->changes),
+					'replaced' => self::shown($plan->replaced),
+					'token' => $plan->token,
+				],
+			];
+			if ($isPending) {
+				$pending[] = $row;
+			} else {
+				$decided[] = $row;
+			}
+		}
+		return [...$pending, ...array_reverse($decided)];
+	}
+
+	/**
+	 * What became of everything one email said, without the plans: those are shown
+	 * on the booking.
+	 *
+	 * @return list<TravelManagerBookingUpdate>
+	 */
+	public function updatesFrom(ProcessedMessage $message): array {
+		$userId = $message->getUserId();
+		$rows = [];
+		foreach ($this->updateMapper->findBookingIdsOfMessage($userId, $message->getMessageId()) as $bookingId) {
+			try {
+				$booking = $this->bookingMapper->find($bookingId, $userId);
+			} catch (DoesNotExistException) {
+				continue;
+			}
+			foreach ($this->updatesOf($booking) as $row) {
+				if (($row['message']['id'] ?? null) === $message->getId()) {
+					$row['plan'] = null;
+					$rows[] = $row;
+				}
+			}
+		}
+		return $rows;
+	}
+
+	/**
+	 * @param list<UpdateChange> $changes
+	 * @return list<array{kind: string, path: string, before: mixed, after: mixed, replacedAt?: string}>
+	 */
+	private static function shown(array $changes): array {
+		$rows = [];
+		foreach ($changes as $change) {
+			if ($change->kind === UpdateChange::ORDER_LEGS) {
+				continue; // Comes with a change that is shown.
+			}
+			$row = $change->jsonSerialize();
+			if (isset($row['replacedAt'])) {
+				// With its zone, as every other time in the response.
+				$row['replacedAt'] = (new \DateTimeImmutable($row['replacedAt'], new \DateTimeZone('UTC')))->format(\DateTimeInterface::ATOM);
+			}
+			$rows[] = $row;
+		}
+		return $rows;
+	}
+
 	/* ------------------------------------------------------------------- helpers */
+
+	private static function isLive(Booking $booking): bool {
+		return in_array($booking->getReviewState(), [Booking::REVIEW_DRAFT, Booking::REVIEW_CONFIRMED], true);
+	}
+
+	/** The booking as it was before an applied update, or null when that cannot be had back. */
+	private function before(BookingUpdate $update, BookingState $state): ?BookingState {
+		$changes = self::changes($update);
+		return $changes === null ? null : $this->planner->undo($state, $changes);
+	}
 
 	/** The booking's own facts only: what the user decided about it is left alone. */
 	private function write(Booking $booking, BookingState $state): void {

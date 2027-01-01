@@ -292,14 +292,16 @@ describe('decodeHtmlEntities', () => {
 
 describe('passesReviewFilter', () => {
 	it('agrees with the server on every chip', () => {
-		const passing = (reviewState: ReviewState, duplicate = false): string[] =>
+		const passing = (reviewState: ReviewState, duplicate = false, update = false): string[] =>
 			['all', 'review', 'settled', 'put_away']
-				.filter((filter) => passesReviewFilter(filter, booking({ reviewState }), duplicate))
+				.filter((filter) => passesReviewFilter(filter, booking({ reviewState }), duplicate, update))
 
 		expect(passing('draft')).toEqual(['all', 'review'])
 		expect(passing('draft', true)).toEqual(['all', 'review'])
 		expect(passing('confirmed')).toEqual(['all', 'settled'])
 		expect(passing('confirmed', true)).toEqual(['all', 'review'])
+		expect(passing('confirmed', false, true)).toEqual(['all', 'review'])
+		expect(passing('draft', true, true)).toEqual(['all', 'review'])
 		expect(passing('archived')).toEqual(['all', 'put_away'])
 		expect(passing('discarded')).toEqual(['all', 'put_away'])
 	})

@@ -35,6 +35,8 @@ const message = (overrides: Partial<Message & MessageSummary> = {}): Message & M
 	attempts: 1,
 	canRetry: true,
 	discarded: false,
+	updateState: null,
+	canRestore: false,
 	sentAt: null,
 	processedAt: null,
 	...overrides,
@@ -64,6 +66,7 @@ describe('isDiscarded', () => {
 		expect(isDiscarded(message({ status: 'dropped', discarded: true }))).toBe(true)
 		expect(isDiscarded(message({ status: 'unmatched' }))).toBe(true)
 		expect(isDiscarded(message({ status: 'related' }))).toBe(false)
+		expect(isDiscarded(message({ status: 'related', updateState: 'rejected' }))).toBe(true)
 	})
 })
 
@@ -307,7 +310,7 @@ describe('attachment notices', () => {
 })
 
 describe('passesMessageFilter', () => {
-	const passing = (overrides: Partial<Message>): string[] =>
+	const passing = (overrides: Partial<MessageSummary>): string[] =>
 		['all', 'waiting', 'attention', 'bookings', 'no_booking', 'discarded']
 			.filter((filter) => passesMessageFilter(filter, message(overrides)))
 
@@ -320,6 +323,12 @@ describe('passesMessageFilter', () => {
 		expect(passing({ status: 'related' })).toEqual(['all', 'bookings'])
 		expect(passing({ status: 'no_booking' })).toEqual(['all', 'no_booking'])
 		expect(passing({ status: 'unmatched' })).toEqual(['all', 'discarded'])
+	})
+
+	it('moves an email about a booking to Discarded once every update is rejected', () => {
+		expect(passing({ status: 'related', updateState: 'pending' })).toEqual(['all', 'bookings'])
+		expect(passing({ status: 'related', updateState: 'applied' })).toEqual(['all', 'bookings'])
+		expect(passing({ status: 'related', updateState: 'rejected' })).toEqual(['all', 'discarded'])
 	})
 
 	it('moves a discarded message out of its own chip', () => {

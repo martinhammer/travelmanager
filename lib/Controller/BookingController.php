@@ -7,6 +7,7 @@ namespace OCA\TravelManager\Controller;
 use OCA\TravelManager\Db\Booking;
 use OCA\TravelManager\Db\ProcessedMessageMapper;
 use OCA\TravelManager\Service\BookingService;
+use OCA\TravelManager\Service\BookingUpdateService;
 use OCA\TravelManager\Service\Dto\BookingSummary;
 use OCA\TravelManager\Service\Dto\TripSummary;
 use OCA\TravelManager\Service\ListQuery;
@@ -34,6 +35,7 @@ class BookingController extends OCSController {
 		IRequest $request,
 		private BookingService $bookingService,
 		private ProcessedMessageMapper $messageMapper,
+		private BookingUpdateService $updateService,
 		private ?string $userId,
 	) {
 		parent::__construct($appName, $request);
@@ -42,7 +44,7 @@ class BookingController extends OCSController {
 	/**
 	 * List the current user's bookings, one page at a time
 	 *
-	 * @param string|null $filter Which bookings: all (default), or one of three that share them out: review (drafts and possible duplicates), settled (confirmed, with nothing to review), put_away (archived or discarded); or visible (all but put_away)
+	 * @param string|null $filter Which bookings: all (default), or one of three that share them out: review (drafts, possible duplicates and bookings with an update to decide on), settled (confirmed, with nothing to review), put_away (archived or discarded); or visible (all but put_away)
 	 * @param string|null $type Only bookings of this type, or all
 	 * @param string|null $trip Only bookings of this trip id, none for bookings without a trip, or link:<id> for the trip's bookings plus the confirmed ones without a trip
 	 * @param string|null $sort Order by travel (default), added, title, trip, type, provider, reference or reviewState
@@ -95,7 +97,7 @@ class BookingController extends OCSController {
 	}
 
 	/**
-	 * Get a booking in full, with the email it came from, its trip and the bookings it may duplicate
+	 * Get a booking in full, with the email it came from, its trip, the bookings it may duplicate and what later emails say about it
 	 *
 	 * @param int $id Id of the booking
 	 * @return DataResponse<Http::STATUS_OK, TravelManagerBookingDetail, array{}>
@@ -119,6 +121,7 @@ class BookingController extends OCSController {
 			'sourceMessage' => $source?->jsonSerialize(),
 			'duplicates' => self::rows($this->bookingService->possibleDuplicates($this->uid(), [$booking])),
 			'trip' => $this->tripOf($booking)?->jsonSerialize(),
+			'updates' => $this->updateService->updatesOf($booking),
 		]);
 	}
 

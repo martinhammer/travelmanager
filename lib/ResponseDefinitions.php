@@ -51,6 +51,7 @@ namespace OCA\TravelManager;
  *     updatedAt: string|null,
  *     confirmedAt: string|null,
  *     hasPossibleDuplicate: bool,
+ *     hasPendingUpdate: bool,
  * }
  *
  * @psalm-type TravelManagerBookingList = array{
@@ -113,6 +114,8 @@ namespace OCA\TravelManager;
  *     attachments: list<TravelManagerAttachment>,
  *     sentAt: string|null,
  *     processedAt: string|null,
+ *     updateState: string|null,
+ *     canRestore: bool,
  * }
  *
  * @psalm-type TravelManagerMessageList = array{
@@ -120,6 +123,43 @@ namespace OCA\TravelManager;
  *     total: int,
  *     offset: int,
  *     limit: int,
+ * }
+ *
+ * One change an update makes, or with `replacedAt` one that a newer email decided
+ * and that is only shown. `path` is a header field or a dot-separated place in the
+ * booking's details; the values are as they are stored.
+ *
+ * @psalm-type TravelManagerUpdateChange = array{
+ *     kind: string,
+ *     path: string,
+ *     before: mixed,
+ *     after: mixed,
+ *     replacedAt?: string,
+ * }
+ *
+ * The token goes back when the update is applied, so that what is applied is what
+ * was shown.
+ *
+ * @psalm-type TravelManagerUpdatePlan = array{
+ *     changes: list<TravelManagerUpdateChange>,
+ *     replaced: list<TravelManagerUpdateChange>,
+ *     token: string,
+ * }
+ *
+ * What a later email says about a booking. `state` is pending, applied or
+ * rejected; `reason` is set on one that closed itself: replaced or nothing_new.
+ * The plan is there only while pending, and only with the booking.
+ *
+ * @psalm-type TravelManagerBookingUpdate = array{
+ *     id: int,
+ *     bookingId: int,
+ *     state: string,
+ *     reason: string|null,
+ *     sentAt: string|null,
+ *     decidedAt: string|null,
+ *     message: array{id: int, subject: string|null}|null,
+ *     canUndo: bool,
+ *     plan: TravelManagerUpdatePlan|null,
  * }
  *
  * One message in full with the bookings it is connected to: those it created,
@@ -130,6 +170,7 @@ namespace OCA\TravelManager;
  *     createdBookings: list<TravelManagerBookingSummary>,
  *     relatedBookings: list<TravelManagerBookingSummary>,
  *     duplicates: list<TravelManagerBookingSummary>,
+ *     updates: list<TravelManagerBookingUpdate>,
  * }
  *
  * The retained email body, up to 20000 characters, fetched on its own.
@@ -179,6 +220,7 @@ namespace OCA\TravelManager;
  *     sourceMessage: TravelManagerMessageSummary|null,
  *     duplicates: list<TravelManagerBookingSummary>,
  *     trip: TravelManagerTripSummary|null,
+ *     updates: list<TravelManagerBookingUpdate>,
  * }
  *
  * @psalm-type TravelManagerSummary = array{
