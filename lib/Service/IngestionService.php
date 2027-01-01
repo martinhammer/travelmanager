@@ -390,7 +390,9 @@ class IngestionService {
 		$record->setSubject($message->subject === '' ? null : ColumnText::fit($message->subject));
 		// A display label, not a parseable header, so cutting it costs nothing.
 		$record->setSender(ColumnText::fit($message->from));
-		$record->setSentAt($message->date === null ? null : \DateTime::createFromImmutable($message->date));
+		// The column has no time zone, so every sender's is put in the same one: which
+		// of two emails is the later decides what an update may change.
+		$record->setSentAt($message->date === null ? null : \DateTime::createFromImmutable($message->date->setTimezone(new \DateTimeZone('UTC'))));
 		$record->setAttempts(0);
 		$record->setProcessedAt($this->timeFactory->getDateTime());
 		return $record;

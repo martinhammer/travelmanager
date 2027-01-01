@@ -76,7 +76,11 @@ class ExtractionResultHandler {
 			if ($text === null) {
 				throw new ExtractionException('Task output contained no text');
 			}
-			$result = $this->extractionService->parseAndValidate($text, $message?->getBodyText(), $message?->getSentAt()?->format('Y-m-d'));
+			$result = $this->extractionService->parseAndValidate(
+				$text,
+				$message?->getBodyText(),
+				ForwardedMail::sentAt($message?->getSentAt(), $message?->getSubject(), $message?->getBodyText() ?? '')?->format('Y-m-d'),
+			);
 			// Set before any branch, like the response above: every outcome carries
 			// the issues that produced it, and the UI branches on these slugs.
 			$this->setIssueReasons($message, $result->reasonSlugs());
@@ -91,18 +95,17 @@ class ExtractionResultHandler {
 			$dropped = $result->droppedCount();
 
 			// Bookings this email matched are always reported, whatever else
-			// happened — that notice is the only signal the user gets that an
-			// update exists which the MVP cannot apply, or that two drafts may
-			// be the same booking.
+			// happened: what the email is about is not to be found out from its
+			// new bookings alone.
 			if ($applied->related !== []) {
-				$suppressed = $applied->suppressedCount();
-				$this->activityLog->warning(
-					$userId,
-					IngestionLog::STEP_PERSIST,
-					'Task #' . $taskId . ' relates to ' . count($applied->related) . ' booking(s) you already have'
-						. ($suppressed > 0 ? ' — ' . $suppressed . ' not applied' : ''),
-					$applied->describeRelated(),
-				);
+				$summary = 'Task #' . $taskId . ' relates to ' . count($applied->related) . ' booking(s) you already have'
+					. ' — ' . $applied->proposed->count . ' update(s) proposed';
+				$details = implode("\n", [$applied->describeRelated(), ...$applied->proposed->notes]);
+				if ($applied->needsALook()) {
+					$this->activityLog->warning($userId, IngestionLog::STEP_PERSIST, $summary, $details);
+				} else {
+					$this->activityLog->info($userId, IngestionLog::STEP_PERSIST, $summary, $details);
+				}
 			}
 
 			if ($applied->unmatched !== []) {
@@ -341,6 +344,7 @@ class ExtractionResultHandler {
 		$parts = array_filter([
 			$issues,
 			$applied->related === [] ? null : "Related to bookings you already have:\n" . $applied->describeRelated(),
+			$applied->proposed->notes === [] ? null : implode("\n", $applied->proposed->notes),
 			$applied->unmatched === [] ? null : implode("\n", $applied->unmatched),
 		]);
 		return $parts === [] ? null : implode("\n\n", $parts);

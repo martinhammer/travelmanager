@@ -279,10 +279,10 @@ JSON;
 	 * reference is neither yet: it may be a follow-up, see UndatedBooking.
 	 *
 	 * @param string|null $emailText what the model was given, to tell a year it read from one it made up
-	 * @param string|null $receivedOn `Y-m-d`
+	 * @param string|null $sentOn when the email was written, `Y-m-d`
 	 * @throws ExtractionException when the response is not recoverable JSON
 	 */
-	public function parseAndValidate(string $rawOutput, ?string $emailText = null, ?string $receivedOn = null): ExtractionResult {
+	public function parseAndValidate(string $rawOutput, ?string $emailText = null, ?string $sentOn = null): ExtractionResult {
 		$repair = $this->repairJson($rawOutput);
 		if ($repair['refusal'] !== null) {
 			throw new ExtractionException($repair['refusal']);
@@ -327,7 +327,7 @@ JSON;
 			);
 		}
 
-		$years = $emailText === null ? null : new YearGuard($emailText, $receivedOn);
+		$years = $emailText === null ? null : new YearGuard($emailText, $sentOn);
 		$bookings = [];
 		/** @var list<UndatedBooking> $undated */
 		$undated = [];
@@ -381,7 +381,8 @@ JSON;
 			$type === 'car_rental' => $this->validateCarRentalDetails($rawDetails, $label),
 			default => $this->validateAccommodationDetails($rawDetails, $label),
 		};
-		[$details, $followUpDetails, $startDate, $endDate, $refusal] = $validated;
+		[$details, $followUpDetails, $refusal] = $validated;
+		[$startDate, $endDate] = $this->span($type, $details);
 
 		$status = strtolower($this->nullableString($raw['status'] ?? null) ?? 'confirmed');
 		if (!in_array($status, self::ALLOWED_STATUSES, true)) {
@@ -426,13 +427,11 @@ JSON;
 	 * @param array<array-key, mixed> $details
 	 * @param string $noun the booking type, used to word any issue raised
 	 * @param ExtractionIssue[] $issues collector for lost legs
-	 * @return array{0: array<array-key, mixed>, 1: array<array-key, mixed>, 2: ?string, 3: ?string, 4: ?ExtractionIssue} details, what a follow-up said, start, end, and why it cannot be stored
+	 * @return array{0: array<array-key, mixed>, 1: array<array-key, mixed>, 2: ?ExtractionIssue} details, what a follow-up said, and why it cannot be stored
 	 */
 	private function validateSegmentedDetails(array $details, string $noun, string $label, array &$issues): array {
 		$segments = [];
 		$followUp = [];
-		$departures = [];
-		$arrivals = [];
 		/** @var list<string> $unusable what each rejected segment offered, for the issue text */
 		$unusable = [];
 		$seen = 0;
@@ -447,8 +446,7 @@ JSON;
 			$offered = $this->rawValue($rawSegment['departureLocal'] ?? null);
 			$departure = $this->normalizeDate($rawSegment['departureLocal'] ?? null);
 			$rawSegment['departureLocal'] = $departure;
-			$arrival = $this->normalizeDate($rawSegment['arrivalLocal'] ?? null);
-			$rawSegment['arrivalLocal'] = $arrival;
+			$rawSegment['arrivalLocal'] = $this->normalizeDate($rawSegment['arrivalLocal'] ?? null);
 			$rawSegment = $this->numbersAsStrings($rawSegment, ['flightNumber', 'serviceNumber']);
 			$rawSegment = $this->cancelledFlag($rawSegment);
 			if ($departure === null) {
@@ -462,10 +460,6 @@ JSON;
 			}
 			$segments[] = $rawSegment;
 			$followUp[] = $rawSegment;
-			$departures[] = $departure;
-			if ($arrival !== null) {
-				$arrivals[] = $arrival;
-			}
 		}
 
 		// What the rejected legs carried is what the prompt gets tuned against,
@@ -499,14 +493,9 @@ JSON;
 				$details['passengers'],
 			);
 		}
-		// The journey starts at its first departure. An arrival can only end it:
-		// a date-only arrival reads as midnight, so letting arrivals into the
-		// start made a 22:00 departure begin at 00:00 the same day.
 		return [
 			array_replace($details, ['segments' => $segments]),
 			array_replace($details, ['segments' => $followUp]),
-			$this->minDate($departures),
-			$this->maxDate([...$departures, ...$arrivals]),
 			$refusal,
 		];
 	}
@@ -604,7 +593,7 @@ JSON;
 
 	/**
 	 * @param array<array-key, mixed> $details
-	 * @return array{0: array<array-key, mixed>, 1: array<array-key, mixed>, 2: ?string, 3: ?string, 4: ?ExtractionIssue} as validateSegmentedDetails()
+	 * @return array{0: array<array-key, mixed>, 1: array<array-key, mixed>, 2: ?ExtractionIssue} as validateSegmentedDetails()
 	 */
 	private function validateCarRentalDetails(array $details, string $label): array {
 		$pickup = $this->asArray($details['pickup'] ?? null);
@@ -622,16 +611,15 @@ JSON;
 		$details['pickup'] = $pickup;
 
 		$dropoff = $this->asArray($details['dropoff'] ?? null);
-		$dropoffLocal = $this->normalizeDate($dropoff['local'] ?? null);
-		$dropoff['local'] = $dropoffLocal;
+		$dropoff['local'] = $this->normalizeDate($dropoff['local'] ?? null);
 		$details['dropoff'] = $dropoff;
 
-		return [$details, $details, $pickupLocal, $dropoffLocal ?? $pickupLocal, $refusal];
+		return [$details, $details, $refusal];
 	}
 
 	/**
 	 * @param array<array-key, mixed> $details
-	 * @return array{0: array<array-key, mixed>, 1: array<array-key, mixed>, 2: ?string, 3: ?string, 4: ?ExtractionIssue} as validateSegmentedDetails()
+	 * @return array{0: array<array-key, mixed>, 1: array<array-key, mixed>, 2: ?ExtractionIssue} as validateSegmentedDetails()
 	 */
 	private function validateAccommodationDetails(array $details, string $label): array {
 		$checkIn = $this->asArray($details['checkIn'] ?? null);
@@ -649,11 +637,10 @@ JSON;
 		$details['checkIn'] = $checkIn;
 
 		$checkOut = $this->asArray($details['checkOut'] ?? null);
-		$checkOutLocal = $this->normalizeDate($checkOut['local'] ?? null);
-		$checkOut['local'] = $checkOutLocal;
+		$checkOut['local'] = $this->normalizeDate($checkOut['local'] ?? null);
 		$details['checkOut'] = $checkOut;
 
-		return [$details, $details, $checkInLocal, $checkOutLocal ?? $checkInLocal, $refusal];
+		return [$details, $details, $refusal];
 	}
 
 	/**
@@ -928,6 +915,39 @@ JSON;
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * When a booking starts and ends, going by its details. A journey starts at its
+	 * first departure, and a cancelled leg counts as much as any other.
+	 *
+	 * @param array<array-key, mixed> $details
+	 * @return array{0: ?string, 1: ?string}
+	 */
+	public function span(string $type, array $details): array {
+		if (in_array($type, self::SEGMENTED_TYPES, true)) {
+			$departures = [];
+			$arrivals = [];
+			/** @psalm-suppress MixedAssignment loose JSON */
+			foreach ($this->asArray($details['segments'] ?? null) as $segment) {
+				$departure = is_array($segment) ? $this->normalizeDate($segment['departureLocal'] ?? null) : null;
+				if (!is_array($segment) || $departure === null) {
+					continue;
+				}
+				$departures[] = $departure;
+				$arrival = $this->normalizeDate($segment['arrivalLocal'] ?? null);
+				if ($arrival !== null) {
+					$arrivals[] = $arrival;
+				}
+			}
+			// An arrival can only end it: a date-only arrival reads as midnight, so
+			// letting arrivals into the start made a 22:00 departure begin at 00:00
+			// the same day.
+			return [$this->minDate($departures), $this->maxDate([...$departures, ...$arrivals])];
+		}
+		[$first, $last] = $type === 'car_rental' ? ['pickup', 'dropoff'] : ['checkIn', 'checkOut'];
+		$start = $this->normalizeDate($this->asArray($details[$first] ?? null)['local'] ?? null);
+		return [$start, $this->normalizeDate($this->asArray($details[$last] ?? null)['local'] ?? null) ?? $start];
 	}
 
 	/**

@@ -69,6 +69,20 @@ class BookingMapper extends QBMapper {
 		$qb->executeStatement();
 	}
 
+	/**
+	 * Hold a booking until the transaction ends. An update that changes nothing does
+	 * it on all three databases: `SELECT … FOR UPDATE` does not exist on SQLite. Read
+	 * the booking after this, not before.
+	 */
+	public function lock(string $userId, int $bookingId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update($this->getTableName())
+			->set('updated_at', 'updated_at')
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->eq('id', $qb->createNamedParameter($bookingId, IQueryBuilder::PARAM_INT)));
+		$qb->executeStatement();
+	}
+
 	/** Put one booking into a group of maybe-duplicates, or take it out (null). */
 	public function setDuplicateGroup(string $userId, int $bookingId, ?int $groupId): void {
 		$qb = $this->db->getQueryBuilder();

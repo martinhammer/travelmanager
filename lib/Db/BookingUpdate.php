@@ -34,6 +34,8 @@ use OCP\AppFramework\Db\Entity;
  */
 class BookingUpdate extends Entity {
 	public const STATE_PENDING = 'pending';
+	public const STATE_APPLIED = 'applied';
+	public const STATE_REJECTED = 'rejected';
 
 	protected string $userId = '';
 	protected int $bookingId = 0;

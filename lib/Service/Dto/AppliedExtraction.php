@@ -7,12 +7,9 @@ namespace OCA\TravelManager\Service\Dto;
 /**
  * The outcome of persisting one message's extracted bookings.
  *
- * In the MVP a message maps to a booking exactly once: the first email about a
- * booking creates it, and any later email BookingMatcher recognises as the same
- * booking is *reported* rather than applied. Updating an existing booking from
- * a second email is deliberately out of scope — a later email is a full replacement, not
- * a patch, so applying one would silently erase fields it happens not to repeat.
- * Until that is designed properly, the user is told and nothing is overwritten.
+ * The first email about a booking creates it. What a later one says about it is
+ * proposed as an update and never written by itself: an extraction is a full
+ * replacement, not a patch, so writing it would erase what the email left out.
  */
 class AppliedExtraction {
 	/**
@@ -26,12 +23,14 @@ class AppliedExtraction {
 	 * @param list<string> $unmatched one line per follow-up whose booking was not found.
 	 *                                Not an issue: the email was read, and a retry
 	 *                                helps once the original has been
+	 * @param ProposedUpdates $proposed what the email says about the bookings it is about
 	 */
 	public function __construct(
 		public readonly int $created,
 		public readonly array $related = [],
 		public readonly array $issues = [],
 		public readonly array $unmatched = [],
+		public readonly ProposedUpdates $proposed = new ProposedUpdates(),
 	) {
 	}
 
@@ -49,12 +48,14 @@ class AppliedExtraction {
 		));
 	}
 
-	/** How many of this message's bookings were not written because of a match. */
-	public function suppressedCount(): int {
-		return count(array_filter(
-			$this->related,
-			static fn (RelatedBooking $entry): bool => $entry->suppressed,
-		));
+	/**
+	 * Whether the bookings this message relates to leave the user something to look
+	 * into: a possible duplicate, or a change the app missed. An update to decide on
+	 * is not that; it waits on its booking.
+	 */
+	public function needsALook(): bool {
+		return $this->proposed->missedChange
+			|| array_filter($this->related, static fn (RelatedBooking $entry): bool => !$entry->suppressed) !== [];
 	}
 
 	/**

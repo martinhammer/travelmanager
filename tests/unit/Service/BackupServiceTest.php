@@ -17,6 +17,7 @@ use OCA\TravelManager\Exception\InvalidBackupException;
 use OCA\TravelManager\Service\BackupFormat;
 use OCA\TravelManager\Service\BackupImportPlanner;
 use OCA\TravelManager\Service\BackupService;
+use OCA\TravelManager\Service\BookingUpdateService;
 use OCA\TravelManager\Service\ConfigService;
 use OCA\TravelManager\Service\IngestionLogger;
 use OCP\App\IAppManager;
@@ -37,6 +38,7 @@ final class BackupServiceTest extends TestCase {
 	private TaskMapMapper&MockObject $tasks;
 	private IDBConnection&MockObject $db;
 	private ConfigService&MockObject $config;
+	private BookingUpdateService&MockObject $updateService;
 	private BackupService $service;
 
 	protected function setUp(): void {
@@ -54,6 +56,7 @@ final class BackupServiceTest extends TestCase {
 		$time = $this->createMock(ITimeFactory::class);
 		$time->method('getDateTime')->willReturn(new \DateTime('2026-11-05T10:00:00'));
 
+		$this->updateService = $this->createMock(BookingUpdateService::class);
 		$this->service = new BackupService(
 			$this->bookings,
 			$this->trips,
@@ -67,6 +70,7 @@ final class BackupServiceTest extends TestCase {
 			$time,
 			$this->db,
 			$this->config,
+			$this->updateService,
 		);
 	}
 
@@ -302,6 +306,9 @@ final class BackupServiceTest extends TestCase {
 			$updates[] = $update;
 			return $update;
 		});
+
+		// The booking's id here, not the file's.
+		$this->updateService->expects($this->once())->method('refresh')->with('bob', 600);
 
 		$report = $this->service->import('bob', $json, false);
 

@@ -152,9 +152,9 @@ class Booking extends Entity implements \JsonSerializable {
 			'status' => $this->status,
 			'reviewState' => $this->reviewState,
 			'confidence' => $this->confidence,
-			// The RFC Message-ID of the email that created this booking. Nothing
-			// updates an existing booking (one message = one booking), so this
-			// genuinely means "created by" — it is the trail back to the source.
+			// The RFC Message-ID of the email that created this booking. An
+			// update the user applies leaves it as it is, so this always means
+			// "created by".
 			'sourceMessageId' => $this->sourceMessageId,
 			'duplicateGroupId' => $this->duplicateGroupId,
 			'details' => $this->decodedDetails(),

@@ -206,7 +206,7 @@ const outcomeNotice = (message: MessageSummary): MessageNotice | null => {
 	case 'related':
 		return {
 			type: 'info',
-			text: 'This email is about an existing booking. Travel Manager creates a booking from one email only and does not apply updates yet, so nothing was changed.',
+			text: 'This email is about a booking you already have.',
 		}
 	case 'unmatched':
 		return {

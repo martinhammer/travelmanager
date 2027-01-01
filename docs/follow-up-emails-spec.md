@@ -440,6 +440,26 @@ All four need a live booking (draft or confirmed), else 400. Confirm, Archive an
 Discard on the booking never decide an update: a pending one is hidden while the
 booking is put away and is back after Restore.
 
+*Built:*
+- `decided_at` is at least one second after that of the booking's last applied update:
+  the column holds whole seconds, and the row id says nothing about which of two was
+  applied last.
+- `withdraw()` (6.2 step 1) is the first statement of `applyExtraction`, so that SQLite
+  takes its write lock there. `propose()` locks the bookings in order of their id, and
+  plans from the stored JSON, as every later plan is.
+- Refusals are an `UpdateRefusedException`, whose message the API passes on. It is no
+  plain `RuntimeException`, so that a fault inside never reaches the user as a reason.
+- `ExtractionService::span()` gives the dates of a booking for extraction, apply and
+  undo alike.
+- `messages.sent_at` is now stored in UTC. It held the sender's own wall clock, so two
+  emails from different time zones could be taken in the wrong order.
+- For a **forwarded** email, "sent" is the date of the original (`ForwardedMail`), for
+  updates and for a date without a year alike; `messages.sent_at` stays the date it
+  arrived, which is what Messages lists. A reply that quotes an older email goes by its
+  own date. Headers in English, with English or ISO dates; anything else goes by the
+  date of arrival. When the text of the email that created the booking is gone (a
+  backup without email text), its age is unknown, which replaces nothing.
+
 ### 6.4 Where rows are deleted
 
 `BookingService::purge` (that booking's rows, same transaction),
@@ -664,7 +684,7 @@ refresh each inserted booking. A segment's `cancelled` flag travels in `details`
 difference between the file's and the imported ones, and get no line each, as their
 booking is listed. An update whose booking is not in the file refuses the file, as a
 missing trip does, so an export leaves such a row out. The refresh after an import
-comes with `BookingUpdateService` in step 5.
+comes from `BookingUpdateService`.
 
 ## 10. Code and docs to change
 

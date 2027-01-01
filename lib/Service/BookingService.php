@@ -15,6 +15,7 @@ use OCA\TravelManager\Service\Dto\BookingListQuery;
 use OCA\TravelManager\Service\Dto\BookingMatch;
 use OCA\TravelManager\Service\Dto\BookingSummary;
 use OCA\TravelManager\Service\Dto\ExtractedBooking;
+use OCA\TravelManager\Service\Dto\ExtractedUpdate;
 use OCA\TravelManager\Service\Dto\ExtractionIssue;
 use OCA\TravelManager\Service\Dto\MatchCandidate;
 use OCA\TravelManager\Service\Dto\RelatedBooking;
@@ -47,6 +48,7 @@ class BookingService {
 		private BookingMapper $bookingMapper,
 		private TripMapper $tripMapper,
 		private BookingUpdateMapper $updateMapper,
+		private BookingUpdateService $updateService,
 		private BookingMatcher $matcher,
 		private IDBConnection $db,
 		private ITimeFactory $timeFactory,
@@ -56,9 +58,9 @@ class BookingService {
 	/**
 	 * Persist a set of extracted bookings for one source message.
 	 *
-	 * One message creates a booking at most once. A booking the matcher
-	 * recognises as one the user already has is **not** applied — see
-	 * AppliedExtraction for why — and is reported back so the user can be told.
+	 * A booking the matcher recognises as one the user already has is not changed
+	 * here. What the email says about it becomes an update the user can apply, see
+	 * BookingUpdateService, and the match is reported back.
 	 * A booking that merely *resembles* one is stored and reported: suppressing
 	 * it would be the only irreversible mistake available here.
 	 *
@@ -85,12 +87,16 @@ class BookingService {
 		$issues = [];
 		/** @var list<string> $unmatched */
 		$unmatched = [];
+		/** @var array<int, non-empty-list<ExtractedUpdate>> $said */
+		$said = [];
 		$this->db->beginTransaction();
 		try {
+			$this->updateService->withdraw($userId, $messageId);
 			foreach ($bookings as $extracted) {
 				$match = $this->matcher->match($extracted, $this->findCandidates($userId, $extracted, $createdIds));
 				if ($match !== null && $match->decisive) {
 					$related[] = $this->report($match, $extracted);
+					$said[$match->candidate->id][] = ExtractedUpdate::of($extracted);
 					continue;
 				}
 				$createdIds[] = $this->insertBooking($userId, $messageId, $extracted, $this->duplicateGroupFor($userId, $match));
@@ -103,18 +109,20 @@ class BookingService {
 				$match = $this->matcher->match($entry->booking, $this->findCandidates($userId, $entry->booking, $createdIds));
 				if ($match !== null && $match->decisive) {
 					$related[] = $this->report($match, $entry->booking);
+					$said[$match->candidate->id][] = ExtractedUpdate::of($entry->booking);
 				} elseif ($entry->booking->status === 'confirmed') {
 					$issues[] = $entry->issue;
 				} else {
 					$unmatched[] = $this->describeUnmatched($entry->booking, $match);
 				}
 			}
+			$proposed = $this->updateService->propose($userId, $messageId, $said);
 			$this->db->commit();
 		} catch (\Throwable $e) {
 			$this->db->rollBack();
 			throw $e;
 		}
-		return new AppliedExtraction($created, $related, $issues, $unmatched);
+		return new AppliedExtraction($created, $related, $issues, $unmatched, $proposed);
 	}
 
 	/**
@@ -256,10 +264,8 @@ class BookingService {
 	}
 
 	/**
-	 * Explain what this email matched, on what evidence, and what was (not) done
-	 * about it. Two things are called out by name because leaving the booking
-	 * untouched matters most there: a cancellation, and a match we were not sure
-	 * enough of to act on.
+	 * Explain what this email matched, and on what evidence. What came of it is not
+	 * said for a sure match: that is read from its update, as it changes later.
 	 */
 	private function describeRelated(BookingMatch $match, ExtractedBooking $extracted): string {
 		$existing = $match->candidate;
@@ -273,12 +279,7 @@ class BookingService {
 				. '. It was saved as a new draft rather than dropped; discard whichever is wrong.';
 		}
 
-		$line = '"' . $label . '" matches ' . $named . ' on ' . $match->evidence;
-		if ($extracted->status === 'cancelled') {
-			return $line . ', and reports it as CANCELLED. Updates are not supported yet, so the booking'
-				. ' was left unchanged — cancel or discard it yourself.';
-		}
-		return $line . '. Updates are not supported yet, so the booking was left unchanged.';
+		return '"' . $label . '" matches ' . $named . ' on ' . $match->evidence . '.';
 	}
 
 	/* --------------------------------------------------------------- reads */
@@ -471,7 +472,8 @@ class BookingService {
 	}
 
 	/**
-	 * Apply user edits to a draft booking's own fields.
+	 * Apply user edits to a draft booking's own fields. An update that says no more
+	 * than what was typed has then nothing left to change.
 	 *
 	 * @param array{title?:string,provider?:string,bookingReference?:string,confirmationNumber?:string} $values
 	 * @throws \InvalidArgumentException when a value is longer than its column
@@ -484,7 +486,17 @@ class BookingService {
 				throw new \InvalidArgumentException(self::tooLong($field));
 			}
 		}
-		$booking = $this->bookingMapper->find($bookingId, $userId);
+		$this->inTransaction(function () use ($userId, $bookingId, $values): void {
+			$this->writeBookingFields($this->updateService->lock($userId, $bookingId), $values);
+			$this->updateService->refresh($userId, $bookingId);
+		});
+		return $this->bookingMapper->find($bookingId, $userId);
+	}
+
+	/**
+	 * @param array{title?:string,provider?:string,bookingReference?:string,confirmationNumber?:string} $values
+	 */
+	private function writeBookingFields(Booking $booking, array $values): void {
 		if (array_key_exists('title', $values)) {
 			$booking->setTitle($values['title']);
 		}
@@ -498,7 +510,7 @@ class BookingService {
 			$booking->setConfirmationNumber($values['confirmationNumber']);
 		}
 		$booking->setUpdatedAt($this->timeFactory->getDateTime());
-		return $this->bookingMapper->update($booking);
+		$this->bookingMapper->update($booking);
 	}
 
 	/* ------------------------------------------------------------- trips */

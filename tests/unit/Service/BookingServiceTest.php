@@ -10,9 +10,12 @@ use OCA\TravelManager\Db\BookingUpdateMapper;
 use OCA\TravelManager\Db\TripMapper;
 use OCA\TravelManager\Service\BookingMatcher;
 use OCA\TravelManager\Service\BookingService;
+use OCA\TravelManager\Service\BookingUpdateService;
 use OCA\TravelManager\Service\Dto\BookingMatch;
 use OCA\TravelManager\Service\Dto\ExtractedBooking;
+use OCA\TravelManager\Service\Dto\ExtractedUpdate;
 use OCA\TravelManager\Service\Dto\ExtractionIssue;
+use OCA\TravelManager\Service\Dto\ProposedUpdates;
 use OCA\TravelManager\Service\Dto\UndatedBooking;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IDBConnection;
@@ -20,9 +23,9 @@ use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Covers the one-message-one-booking rule: a message creates a booking, and a
- * later message about a booking the user already has is reported instead of
- * applied. Which bookings count as the same one is BookingMatcherTest\'s job —
+ * A message creates a booking, and what a later one says about a booking the user
+ * already has is handed on as an update instead of written: what becomes of that is
+ * BookingUpdateServiceTest's. Which bookings count as the same one is BookingMatcherTest\'s job —
  * the real matcher is used here rather than a mock so the two cannot drift, and
  * the candidate list is what the mapper mock controls.
  *
@@ -32,11 +35,14 @@ use PHPUnit\Framework\TestCase;
 final class BookingServiceTest extends TestCase {
 	private BookingMapper&MockObject $bookingMapper;
 	private BookingUpdateMapper&MockObject $updateMapper;
+	private BookingUpdateService&MockObject $updateService;
+	private ProposedUpdates $proposed;
 	private IDBConnection&MockObject $db;
 	private BookingService $service;
 
 	protected function setUp(): void {
 		parent::setUp();
+		$this->proposed = new ProposedUpdates();
 		$this->bookingMapper = $this->createMock(BookingMapper::class);
 		// As the database does: an inserted booking comes back with an id, which
 		// applyExtraction relies on to keep a call's own bookings apart. Tests
@@ -51,10 +57,14 @@ final class BookingServiceTest extends TestCase {
 		$this->db = $this->createMock(IDBConnection::class);
 		$this->updateMapper = $this->createMock(BookingUpdateMapper::class);
 
+		$this->updateService = $this->createMock(BookingUpdateService::class);
+		$this->updateService->method('propose')->willReturnCallback(fn (): ProposedUpdates => $this->proposed);
+
 		$this->service = new BookingService(
 			$this->bookingMapper,
 			$this->createMock(TripMapper::class),
 			$this->updateMapper,
+			$this->updateService,
 			new BookingMatcher(),
 			$this->db,
 			$time,
@@ -150,6 +160,21 @@ final class BookingServiceTest extends TestCase {
 		$this->service->updateTrip('alice', 7, ['name' => str_repeat('a', 256)]);
 	}
 
+	public function testWhatAnEmailSaysAboutOneBookingIsProposedTogether(): void {
+		$this->candidates([$this->existing()]);
+		$this->proposed = new ProposedUpdates(1, ['a note']);
+		$this->updateService->expects($this->once())->method('withdraw')->with('alice', '<m@example.com>');
+		$this->updateService->expects($this->once())->method('propose')
+			->with('alice', '<m@example.com>', $this->callback(static fn (array $said): bool => array_keys($said) === [12]
+				&& array_map(static fn (ExtractedUpdate $u): string => $u->status, $said[12]) === ['changed', 'cancelled']))
+			->willReturnCallback(fn (): ProposedUpdates => $this->proposed);
+
+		$applied = $this->service->applyExtraction('alice', '<m@example.com>', [$this->extracted('changed')], [$this->undated('cancelled')]);
+
+		$this->assertSame(1, $applied->proposed->count);
+		$this->assertSame(['a note'], $applied->proposed->notes);
+	}
+
 	public function testSecondMessageForTheSameBookingIsReportedNotApplied(): void {
 		$this->candidates([$this->existing()]);
 		// The whole point: an existing booking is never written to.
@@ -161,24 +186,11 @@ final class BookingServiceTest extends TestCase {
 		$this->assertSame(0, $applied->created);
 		$this->assertCount(1, $applied->related);
 		$this->assertStringContainsString('#12', $applied->related[0]->description);
-		$this->assertStringContainsString('not supported yet', $applied->related[0]->description);
 		$this->assertTrue($applied->related[0]->suppressed);
 		$this->assertSame(BookingMatch::REASON_IDENTIFIER, $applied->related[0]->reason);
-		$this->assertSame(1, $applied->suppressedCount());
 		// The id, not only the sentence: this is what lets the Messages view
 		// offer to open the booking rather than merely name it.
 		$this->assertSame([12], $applied->relatedBookingIds());
-	}
-
-	public function testACancellationIsCalledOutByNameInTheReport(): void {
-		// Leaving the booking untouched matters most here, so the notice has to
-		// say plainly that the user must act.
-		$this->candidates([$this->existing()]);
-
-		$applied = $this->service->applyExtraction('alice', '<m3@example.com>', [$this->extracted('cancelled')]);
-
-		$this->assertStringContainsString('CANCELLED', $applied->related[0]->description);
-		$this->assertStringContainsString('yourself', $applied->related[0]->description);
 	}
 
 	public function testACancellationInAFirstMessageStillCreatesACancelledBooking(): void {
@@ -384,7 +396,6 @@ final class BookingServiceTest extends TestCase {
 		$this->assertCount(1, $applied->related);
 		$this->assertFalse($applied->related[0]->suppressed);
 		$this->assertSame(BookingMatch::REASON_POSSIBLE, $applied->related[0]->reason);
-		$this->assertSame(0, $applied->suppressedCount());
 		$this->assertStringContainsString('may duplicate', $applied->related[0]->description);
 		// messages.related_booking_ids means only "this email is about bookings
 		// that already existed". A possible duplicate is not that.

@@ -219,6 +219,21 @@ final class IngestionServiceTest extends TestCase {
 		$this->assertSame(1, $this->service->ingestForUser('alice'));
 	}
 
+	public function testTheSentDateIsStoredInOneTimeZoneWhateverTheSendersIs(): void {
+		$this->configureUser();
+		$this->keepInserts();
+		$sent = static fn (string $id, string $date): ImapMessage => new ImapMessage($id, 1, 1, 'Subject', new \DateTimeImmutable($date), 'body');
+		// The second was sent an hour after the first, though its clock says less.
+		$this->mailboxHolds($sent('<oslo@example.com>', '2027-03-01T10:00:00+0200'), $sent('<london@example.com>', '2027-03-01T09:00:00+0000'));
+
+		$this->service->ingestForUser('alice');
+
+		$this->assertSame(
+			['2027-03-01 08:00:00', '2027-03-01 09:00:00'],
+			array_map(static fn (ProcessedMessage $m): ?string => $m->getSentAt()?->format('Y-m-d H:i:s'), $this->inserted),
+		);
+	}
+
 	public function testAnEmailWithNoReadableTextIsNeverSentToTheModel(): void {
 		$this->configureUser();
 		$this->mailboxHolds(

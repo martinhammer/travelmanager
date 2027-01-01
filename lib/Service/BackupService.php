@@ -56,6 +56,7 @@ class BackupService {
 		private ITimeFactory $timeFactory,
 		private IDBConnection $db,
 		private ConfigService $configService,
+		private BookingUpdateService $updateService,
 	) {
 	}
 
@@ -162,6 +163,11 @@ class BackupService {
 
 			foreach ($plan->updates as $update) {
 				$this->insertUpdate($userId, $update, $bookingIds[$update->bookingId]);
+			}
+			// This version may read the file's updates in another way than the one
+			// that wrote it, so which of them are still pending is settled again.
+			foreach (array_unique(array_map(static fn (BackupUpdate $u): int => $bookingIds[$u->bookingId], $plan->updates)) as $bookingId) {
+				$this->updateService->refresh($userId, $bookingId);
 			}
 
 			$this->db->commit();

@@ -114,7 +114,7 @@ describe('messageNotices', () => {
 	it('explains a related row as information, not a fault', () => {
 		const [notice] = messageNotices(message({ status: 'related' }))
 		expect(notice.type).toBe('info')
-		expect(notice.text).toContain('does not apply updates yet')
+		expect(notice.text).toContain('a booking you already have')
 	})
 
 	it('asks to check the dates when a made-up year was put right', () => {
@@ -150,7 +150,7 @@ describe('messageNotices', () => {
 	it('does not call a related row a possible duplicate — nothing was saved', () => {
 		const notices = messageNotices(message({ status: 'related', relatedBookingIds: [12] }))
 		expect(notices).toHaveLength(1)
-		expect(notices[0].text).toContain('does not apply updates yet')
+		expect(notices[0].text).toContain('a booking you already have')
 	})
 
 	it('warns that bookings may be missing when part of a response was lost, whatever the status', () => {

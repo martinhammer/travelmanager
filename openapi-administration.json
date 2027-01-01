@@ -391,6 +391,10 @@
         {
             "name": "summary",
             "description": "The counts the navigation and the filters show. Their own endpoint because the client only holds the pages it has loaded, and cannot count the rest."
+        },
+        {
+            "name": "update",
+            "description": "The user's decisions on what later emails say about their bookings. Each answers with the booking as it then is."
         }
     ]
 }

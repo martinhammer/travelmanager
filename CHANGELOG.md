@@ -30,6 +30,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Messages has six: All, Waiting, Problems, Bookings, No booking, Discarded. A
   discarded message is listed under All and Discarded only.
 - An email with no booking in it can be discarded.
+- A later email about a booking you have now proposes an update to it: new times, a
+  rebooking, seats, another passenger, a cancellation. The booking changes only when
+  you apply the update, and that can be undone. Updates are not shown in the app yet.
+- API: `POST /api/updates/{id}/apply`, `/reject`, `/reopen` and `/undo`.
+- Which of two emails is the newer goes by the date of the original when they were
+  forwarded, so the order in which you forward them does not matter.
+- Emails are ordered by the moment they were sent, whatever time zone the sender
+  writes it in. Emails already read keep the time they were stored with.
 - An email that changes or cancels a booking without giving its dates is now
   recognised by its reference. If you do not have that booking, the email is listed
   under Discarded as "Update rejected"; retry it once the original has been read.

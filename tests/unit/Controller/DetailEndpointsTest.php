@@ -14,6 +14,7 @@ use OCA\TravelManager\Db\ProcessedMessageMapper;
 use OCA\TravelManager\Db\TripMapper;
 use OCA\TravelManager\Service\BookingMatcher;
 use OCA\TravelManager\Service\BookingService;
+use OCA\TravelManager\Service\BookingUpdateService;
 use OCA\TravelManager\Service\Dto\BookingSummary;
 use OCA\TravelManager\Service\Dto\MessageSummary;
 use OCA\TravelManager\Service\IngestionService;
@@ -42,6 +43,7 @@ final class DetailEndpointsTest extends TestCase {
 			$this->bookingMapper,
 			$this->createMock(TripMapper::class),
 			$this->createMock(BookingUpdateMapper::class),
+			$this->createMock(BookingUpdateService::class),
 			new BookingMatcher(),
 			$this->createMock(IDBConnection::class),
 			$this->createMock(ITimeFactory::class),

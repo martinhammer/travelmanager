@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace OCA\TravelManager\Service\Dto;
 
 /**
- * An existing booking that a later email matched but did not touch.
+ * An existing booking that a later email is about, or may be.
  *
  * Carries the id as well as the prose. The description alone was all that used
  * to be kept — written into `messages.error` as "matches the existing booking

@@ -981,6 +981,19 @@ final class ExtractionServiceTest extends TestCase {
 		$this->assertSame([ExtractionIssue::REASON_PARTIAL_SEGMENTS], $result->reasonSlugs());
 	}
 
+	public function testTheSpanOfABookingGoesByItsDetails(): void {
+		$span = $this->service->span(...);
+		$this->assertSame(['2027-03-14T22:00:00', '2027-03-15T01:00:00'], $span('train', ['segments' => [
+			['departureLocal' => '2027-03-14T22:00:00', 'arrivalLocal' => '2027-03-14T00:00:00'],
+			['departureLocal' => '2027-03-15T00:30:00', 'arrivalLocal' => '2027-03-15T01:00:00', 'cancelled' => true],
+			['departureLocal' => null, 'arrivalLocal' => '2027-03-20T01:00:00'],
+			'not a leg',
+		]]));
+		$this->assertSame(['2027-03-14T10:00:00', '2027-03-14T10:00:00'], $span('car_rental', ['pickup' => ['local' => '2027-03-14T10:00:00'], 'dropoff' => null]));
+		$this->assertSame(['2027-03-14T15:00:00', '2027-03-16T11:00:00'], $span('accommodation', ['checkIn' => ['local' => '2027-03-14T15:00:00'], 'checkOut' => ['local' => '2027-03-16T11:00:00']]));
+		$this->assertSame([null, null], $span('flight', []));
+	}
+
 	public function testACancelledLegIsMarkedTrueOrNotAtAll(): void {
 		$values = [true, 'true', 1, 'TRUE', '1', false, 'false', 0, null, 'maybe', ['x'], 'true only when'];
 		$legs = array_map(static fn (mixed $value): array => ['departureLocal' => '2027-03-14T10:05:00', 'cancelled' => $value], $values);
@@ -1010,7 +1023,7 @@ final class ExtractionServiceTest extends TestCase {
 			['flightNumber' => 'SK0459', 'departureLocal' => '2023-05-25T16:00', 'arrivalLocal' => '2023-05-25T17:10:00'],
 		]]]]], JSON_THROW_ON_ERROR);
 
-		$result = $this->service->parseAndValidate($json, "From: SAS\nSent: 24 May 2026 16:45\nSK0459 25 May Oslo 16:00", '2026-12-31');
+		$result = $this->service->parseAndValidate($json, "From: SAS\nSent: 24 May 2026 16:45\nSK0459 25 May Oslo 16:00", '2026-05-24');
 
 		$this->assertSame('2026-05-25T16:00:00', $result->bookings[0]->startDate);
 		$this->assertSame('2026-05-25T17:10:00', $result->bookings[0]->endDate);

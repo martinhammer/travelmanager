@@ -23,19 +23,16 @@ final class YearGuard {
 	/** What a corrected date may lie before the email: a delay reported the day after. */
 	private const GRACE_DAYS = 7;
 
-	private const MONTHS = ['jan' => 1, 'feb' => 2, 'mar' => 3, 'apr' => 4, 'may' => 5, 'jun' => 6,
-		'jul' => 7, 'aug' => 8, 'sep' => 9, 'oct' => 10, 'nov' => 11, 'dec' => 12];
-
 	private string $text;
 	private ?\DateTimeImmutable $sent;
 
 	/**
-	 * @param string|null $receivedOn when the email came in, `Y-m-d`
+	 * @param string|null $sentOn when the email was written, `Y-m-d`; see ForwardedMail
 	 */
-	public function __construct(string $emailText, ?string $receivedOn) {
+	public function __construct(string $emailText, ?string $sentOn) {
 		// The addresses behind links are full of digits nobody reads as a year.
 		$this->text = preg_replace('~https?://\S+~i', ' ', mb_scrub($emailText, 'UTF-8')) ?? $emailText;
-		$this->sent = $this->forwardedOn() ?? self::date($receivedOn);
+		$this->sent = self::date($sentOn);
 		if ($this->sent !== null) {
 			$this->text = self::without($this->sent, $this->text);
 		}
@@ -127,27 +124,6 @@ final class YearGuard {
 		$short = substr($year, 2);
 		return preg_match('/(?<!\d)(?:\d{4})?' . $year . '(?:\d{4})?(?!\d)/', $this->text) === 1
 			|| preg_match('/(?:\d[\/.\-]\d{1,2}[\/.\-]|\d[\s.\-]*\p{L}{3,9}[\s.\-\']*)' . $short . '(?![\d:])/u', $this->text) === 1;
-	}
-
-	/**
-	 * When a forwarded email was first sent, from the header the mail client put in
-	 * the text. The last one, as that is the oldest of a chain. Read in English and
-	 * in ISO form only; anything else leaves the date it was received.
-	 */
-	private function forwardedOn(): ?\DateTimeImmutable {
-		preg_match_all('/^[>\s*]*From:.*\R(?:[>\s*]*\R)?[>\s*]*(?:Sent|Date):(.*)$/mi', $this->text, $matches, PREG_SET_ORDER);
-		$last = array_pop($matches);
-		if ($last === null) {
-			return null;
-		}
-		$line = $last[1] ?? '';
-		$parts = match (true) {
-			preg_match('/(\d{4})-(\d{2})-(\d{2})/', $line, $m) === 1 => [$m[1], $m[2], $m[3]],
-			preg_match('/\b(\d{1,2})\.? ([a-z]{3})[a-z]*\.?,? (\d{4})/i', $line, $m) === 1 => [$m[3], self::MONTHS[strtolower($m[2])] ?? 0, $m[1]],
-			preg_match('/\b([a-z]{3})[a-z]*\.? (\d{1,2}),? (\d{4})/i', $line, $m) === 1 => [$m[3], self::MONTHS[strtolower($m[1])] ?? 0, $m[2]],
-			default => null,
-		};
-		return $parts === null ? null : self::date(sprintf('%04d-%02d-%02d', (int)$parts[0], (int)$parts[1], (int)$parts[2]));
 	}
 
 	private static function date(?string $value): ?\DateTimeImmutable {

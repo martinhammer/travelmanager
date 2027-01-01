@@ -12,6 +12,7 @@ use OCA\TravelManager\Llm\ILlmService;
 use OCA\TravelManager\Service\BookingService;
 use OCA\TravelManager\Service\Dto\AppliedExtraction;
 use OCA\TravelManager\Service\Dto\ExtractionIssue;
+use OCA\TravelManager\Service\Dto\ProposedUpdates;
 use OCA\TravelManager\Service\Dto\RelatedBooking;
 use OCA\TravelManager\Service\ExtractionResultHandler;
 use OCA\TravelManager\Service\ExtractionService;
@@ -31,9 +32,11 @@ final class ExtractionResultHandlerTest extends TestCase {
 	private TaskMapMapper&MockObject $taskMapMapper;
 	private ProcessedMessageMapper&MockObject $messageMapper;
 	private BookingService&MockObject $bookingService;
+	private IngestionLogger&MockObject $activityLog;
 	private ExtractionResultHandler $handler;
 
 	protected function setUp(): void {
+		$this->activityLog = $this->createMock(IngestionLogger::class);
 		$this->taskMapMapper = $this->createMock(TaskMapMapper::class);
 		$this->messageMapper = $this->createMock(ProcessedMessageMapper::class);
 		$this->bookingService = $this->createMock(BookingService::class);
@@ -53,7 +56,7 @@ final class ExtractionResultHandlerTest extends TestCase {
 			$this->bookingService,
 			$llm,
 			$this->createMock(LoggerInterface::class),
-			$this->createMock(IngestionLogger::class),
+			$this->activityLog,
 		);
 	}
 
@@ -144,6 +147,34 @@ final class ExtractionResultHandlerTest extends TestCase {
 
 		$this->assertSame(ProcessedMessage::STATUS_RELATED, $row->getStatus());
 		$this->assertSame('12', $row->getRelatedBookingIds());
+	}
+
+	public function testAnEmailAboutAKnownBookingIsAWarningOnlyWhenItNeedsALook(): void {
+		$sure = new RelatedBooking(12, 'matches', 'identifier', true);
+		$possible = new RelatedBooking(13, 'may duplicate', 'possible', false);
+		$cases = [
+			[new AppliedExtraction(0, [$sure], [], [], new ProposedUpdates(1)), 'info'],
+			[new AppliedExtraction(0, [$sure]), 'info'],
+			[new AppliedExtraction(0, [$sure], [], [], new ProposedUpdates(0, ['could not find'], true)), 'warning'],
+			[new AppliedExtraction(1, [$possible]), 'warning'],
+		];
+		$this->taskMapMapper->method('findByTaskId')->willReturnCallback(fn () => $this->pendingMap());
+		$this->taskMapMapper->method('settle')->willReturn(true);
+		$this->bookingService->method('applyExtraction')->willReturnOnConsecutiveCalls(...array_column($cases, 0));
+		$levels = [];
+		foreach (['info', 'warning'] as $level) {
+			$this->activityLog->method($level)->willReturnCallback(static function (string $user, string $step, string $message) use ($level, &$levels): void {
+				if (str_contains($message, 'you already have')) {
+					$levels[] = $level;
+				}
+			});
+		}
+
+		foreach ($cases as $_) {
+			$this->handler->handleSuccess(42, ['output' => self::UNDATED]);
+		}
+
+		$this->assertSame(array_column($cases, 1), $levels);
 	}
 
 	public function testATaskAnotherCallerSettledFirstWritesNothing(): void {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\TravelManager\Db;
 
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\QBMapper;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
@@ -14,6 +15,63 @@ use OCP\IDBConnection;
 class BookingUpdateMapper extends QBMapper {
 	public function __construct(IDBConnection $db) {
 		parent::__construct($db, 'travelmanager_updates', BookingUpdate::class);
+	}
+
+	/**
+	 * @throws DoesNotExistException when the user has no such update
+	 */
+	public function find(int $id, string $userId): BookingUpdate {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)));
+		return $this->findEntity($qb);
+	}
+
+	/**
+	 * Everything later emails said about one booking, decided or not.
+	 *
+	 * @return list<BookingUpdate> by when the emails were sent
+	 */
+	public function findForBooking(string $userId, int $bookingId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->eq('booking_id', $qb->createNamedParameter($bookingId, IQueryBuilder::PARAM_INT)))
+			->orderBy('sent_at', 'ASC')
+			->addOrderBy('id', 'ASC');
+		return $this->findEntities($qb);
+	}
+
+	/**
+	 * Move an update to another state, **only if it is still in the one it was read
+	 * in**, as requeueForRetry() does for a message.
+	 *
+	 * @return bool false when someone else was first
+	 */
+	public function decide(BookingUpdate $read, string $state, ?string $reason, ?string $changes, ?\DateTime $decidedAt): bool {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update($this->getTableName())
+			->set('state', $qb->createNamedParameter($state))
+			->set('reason', $qb->createNamedParameter($reason))
+			->set('changes', $qb->createNamedParameter($changes))
+			->set('decided_at', $qb->createNamedParameter($decidedAt, IQueryBuilder::PARAM_DATETIME_MUTABLE))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($read->getId(), IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('user_id', $qb->createNamedParameter($read->getUserId())))
+			->andWhere($qb->expr()->eq('state', $qb->createNamedParameter($read->getState())));
+		return $qb->executeStatement() === 1;
+	}
+
+	/** What an email proposed and the user has not applied. */
+	public function deleteUnappliedOfMessage(string $userId, string $messageId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete($this->getTableName())
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->eq('source_message_id', $qb->createNamedParameter($messageId)))
+			->andWhere($qb->expr()->neq('state', $qb->createNamedParameter(BookingUpdate::STATE_APPLIED)));
+		$qb->executeStatement();
 	}
 
 	/**
