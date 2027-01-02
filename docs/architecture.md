@@ -31,7 +31,10 @@ ExtractionQueue.pump()   # instance-wide: in-flight cap + hourly budget (QueuePl
 TaskSuccessfulEvent / TaskFailedEvent
   ├─ ExtractionResultHandler  (correlates by task_id → TaskMap → user+message)
   │    ├─ ExtractionService.parseAndValidate()  # JSON repair + validation
-  │    └─ BookingService.applyExtraction()      # writes DRAFT bookings (+ details JSON)
+  │    └─ BookingService.applyExtraction()      # one transaction
+  │         ├─ no sure match → a DRAFT booking (+ details JSON)
+  │         └─ sure match → BookingUpdateService.propose()  # a row in `updates`;
+  │                         the booking changes only when the user applies it
   └─ ExtractionQueue.pump()   # a finished task frees a slot
 UI (Vue, OCS API) — four views: Calendar | Bookings | Trips | Messages
   ├─ Calendar: **the default view**. Month grid, trips and bookings drawn as
@@ -40,9 +43,9 @@ UI (Vue, OCS API) — four views: Calendar | Bookings | Trips | Messages
   │            the sidebar *without leaving the calendar*
   ├─ Bookings: sortable grid (Title | Trip | Type | Provider | Reference |
   │            Travel dates | Added | Status); filter by review state + type;
-  │            rows do not expand — clicking one opens the detail sidebar. A
-  │            ContentDuplicate icon beside a title marks a possible duplicate,
-  │            and a "Possible duplicates" filter chip is the queue for them
+  │            rows do not expand — clicking one opens the detail sidebar. Icons
+  │            beside a title mark an update to review and a possible duplicate;
+  │            the "To review" chip is the queue for both, and for the drafts
   ├─ Trips:    sortable grid (Trip | Type | Travel dates | Bookings); the Type
   │            column is the trip's own work/leisure, the Bookings column its
   │            dates + booking-type lozenges derived from what is linked; filter
@@ -52,7 +55,8 @@ UI (Vue, OCS API) — four views: Calendar | Bookings | Trips | Messages
   │            the prompt + raw model response; filter by status, retry
   └─ Detail sidebar: any one booking/trip/message in full, addressed by
                location.hash, linking to whatever it relates to — including a
-               "Potential duplicate" section on both sides of a flagged pair —
+               "Potential duplicate" section on both sides of a flagged pair,
+               and the card that applies or rejects a proposed update —
                and the only place a booking or trip is acted on (its Actions
                section)
 ```
@@ -68,6 +72,17 @@ Key classes (all under `OCA\TravelManager`, `lib/`):
   `ExtractedBooking` plus `Dto/MatchCandidate[]` and returns a `Dto/BookingMatch`
   or null. Second-most-tested unit after `ExtractionService`, and for the same
   reason: it is where the judgement calls live.
+- `Service/UpdatePlanner` — **pure, dependency-free**: what a later email changes on
+  a booking (`plan`), and making or taking back those changes (`apply`, `undo`).
+  Its helpers are pure too: `LegPairing` (which leg is which), `UpdateComparison`
+  and `TextFold` (the same thing in other words; `BookingMatcher` shares the
+  folding), `FieldAges` (when each value was last set, by sent date), `LegLayout`
+  (where a change set moves the legs), `UpdateDraft`.
+- `Service/BookingUpdateService` — the I/O around it: propose, apply, reject, reopen,
+  undo. Every write locks the booking first and ends in `refresh()`, which re-plans
+  the booking's undecided updates.
+- `Service/YearGuard` and `Service/ForwardedMail` — **pure**: correcting a year the
+  model made up, and finding when a forwarded email was first sent.
 - `Service/QueuePlanner` — **pure, dependency-free** rules for which queued
   messages go to the model now: the in-flight cap, the hourly budget, and users
   taking turns. `Service/ExtractionQueue` does the I/O around it (claiming,
@@ -95,7 +110,7 @@ Key classes (all under `OCA\TravelManager`, `lib/`):
   `body_text` (body + one section per PDF, under the budget). See `docs/decisions.md`.
 - `BackgroundJob/DispatcherJob`, `BackgroundJob/UserIngestionJob`.
 - `Listener/TaskSuccessfulListener`, `Listener/TaskFailedListener`.
-- `Controller/{Booking,Message,Trip,Summary,Settings,Admin,Dev,Backup}Controller`; `Settings/*`.
+- `Controller/{Booking,Message,Trip,Update,Summary,Settings,Admin,Dev,Backup}Controller`; `Settings/*`.
 - **Lists:** `Service/ListQuery` (pure) reads and checks the list parameters into
   `Dto/{Booking,Message}ListQuery`; `BookingMapper::findPage`/`countMatching` and
   their `ProcessedMessageMapper` namesakes turn those into SQL and return
@@ -107,19 +122,20 @@ Key classes (all under `OCA\TravelManager`, `lib/`):
 - `Service/IngestionLogger` (per-user activity log) + `Service/MaintenanceService`
   (per-user data wipe) — see Dev/debug tooling below.
 
-## Data model (5 tables, prefix `travelmanager_`)
+## Data model (6 tables, prefix `travelmanager_`)
 - `messages` — IMAP dedup + ingestion audit + **retry source** + **the
   extraction queue**; unique `(user_id, message_id)`; `status` =
-  **queued**/processing/processed/failed/no_booking/**dropped**/**related**
+  **queued**/processing/processed/failed/no_booking/**dropped**/**related**/**unmatched**
   (`queued` = read and stored, not yet sent — see "Model load is paced" in `docs/decisions.md`;
   `processing` = sent, awaiting the model; `related` =
-  every booking in it already exists, see `docs/decisions.md`; see the extraction contract
+  every booking in it already exists, see `docs/decisions.md`; `unmatched` = a
+  change or cancellation whose booking was not found; see the extraction contract
   in `.claude/rules/extraction.md` — `dropped` is the retry-worthy one), `failure_kind` =
   schedule/provider/validation/no_text/read, `issue_reasons` = comma-separated
   `ExtractionIssue::REASON_*` slugs from the last attempt (the branchable form of
   what `error` says in prose; cleared on retry), `related_booking_ids` =
-  comma-separated ids of the bookings a `related` email matched but did not touch
-  (same rationale; cleared on retry), `attempts` counts extraction runs,
+  comma-separated ids of the bookings a `related` email matched (same rationale;
+  cleared on retry; what became of its update is in `updates`), `attempts` counts extraction runs,
   **`discarded`** is the user's own decision that the row is not worth keeping
   open (see `docs/decisions.md` — cleared on retry, and the only column here a user writes). Holds
   `subject`, `sender` (display form of the From header — grid metadata only,
@@ -152,13 +168,20 @@ Key classes (all under `OCA\TravelManager`, `lib/`):
   belongs to (nullable; the value is the id of the group's oldest member, so no
   sequence or side table is needed and the name survives that member being
   purged). **Two orthogonal state axes** (see `docs/decisions.md`):
-  `status` = active/cancelled/superseded (the booking *fact*, set from the email)
+  `status` = active/cancelled/superseded (the booking *fact*, set from the email that
+  created it, and later only by an update the user applies)
   and `review_state` = draft/confirmed/discarded/archived (the *user's* decision).
   Cross-type header only (`type, provider, booking_reference,
   confirmation_number, title, status, review_state, confidence, start_date, end_date`); **all
   type-specific structure lives in the `details` JSON column** (see below).
   `start_date`/`end_date` are a denormalised span derived from `details` for list
   ordering.
+- `updates` — what a later email says about a booking, one row per email and booking.
+  `extracted` is what the email said, as JSON; what it would *change* is worked out
+  each time it is read, never stored. `state` = pending/applied/rejected; `reason` =
+  replaced/nothing_new only on a row that closed itself, so a rejection without one
+  is the user's. `changes` holds the old and new values, written on apply, for Undo.
+  `sent_at` is the original's date when the email was forwarded.
 - `tasks` — Task Processing `task_id` → `(user_id, message_id)` correlation.
 - `logs` — per-user pipeline activity log (dev/debug); `(level, step, message,
   context, created_at)`, capped at newest 1000 rows per user.
@@ -190,7 +213,7 @@ debug panel for iterating without waiting for cron:
   Logging is best-effort and never throws into the pipeline. `GET/DELETE
   /api/dev/logs` read/clear it.
 - **Wipe my data** — `DELETE /api/dev/data` → `MaintenanceService::wipeUserData`
-  deletes the user's bookings, `messages` (dedup ledger) and `tasks` in one
+  deletes the user's bookings, `updates`, `messages` (dedup ledger) and `tasks` in one
   transaction so the *same* mailbox emails are reprocessed from scratch. Trips
   (manual groupings) and the activity log are **kept**. Resets the mailbox cursor,
   or the wiped mail would never be read again. Confirmed via `NcDialog`.

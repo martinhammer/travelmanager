@@ -17,7 +17,8 @@ App.vue              shell only: nav, which view is showing, the detail panel
 ├─ MessagesView.vue  grid + the expandable diagnostic body
 │   (all three)  └─ GridSortMenu.vue   the column headings as a menu, compact only
 ├─ DetailSidebar.vue  one panel for booking | trip | message, incl. its Actions
-│   └─ BookingDetails.vue   a booking's type-specific body
+│   ├─ BookingDetails.vue   a booking's type-specific body
+│   └─ UpdateCard.vue       one proposed update: Field / Now / Proposed, Apply, Reject
 └─ AppDialogs.vue    every dialog, rendered once
     └─ TripPickerDialog.vue   confirm-a-draft / add-to-trip
 
@@ -30,7 +31,7 @@ ListFooter.vue  "Showing X of Y", Load more, and useLoadMore.ts (scroll loading)
 navigation.ts   the route, open/close/back, hash + history plumbing
 dialogs.ts      which dialog is open, on what, and the openX() calls
 labels.ts       how the domain is worded
-grid.ts messages.ts bookings.ts trips.ts detail.ts calendar.ts backup.ts latest.ts
+grid.ts messages.ts bookings.ts trips.ts detail.ts calendar.ts updates.ts backup.ts latest.ts
 listWindow.ts calendarRange.ts detailLoader.ts useLoadMore.ts   pure or Vue-only, unit-tested
 ```
 
@@ -85,7 +86,7 @@ module and its stylesheet). Hold a fifth to the same bar.
   booking is gone is reset (the chip that would clear it is hidden below two
   types), and **opening a record a remembered filter hides clears that filter**,
   in all three lists. It fires on *opening*, never on a data change: confirming a
-  draft while filtered to Drafts must not throw the queue back to All. Trips asks
+  draft while filtered to To review must not throw the queue back to All. Trips asks
   its own rows; Bookings and Messages compare the record the panel loaded
   (`useOpenedRecord`, `passesReviewFilter`, `passesMessageFilter`, which must
   match the server's filters). For Messages it runs before `revealRoutedMessage`,
@@ -94,6 +95,14 @@ module and its stylesheet). Hold a fifth to the same bar.
   the client, pure (`sortTrips`/`filterTripsByPeriod`/`tripRows`); the other two
   on the server (`BookingMapper`/`ProcessedMessageMapper`, tested in
   `tests/integration/Db`).
+
+## Proposed updates
+
+- **The server plans, the client words.** `updates.ts` (pure) turns a plan's changes
+  into the card's rows and picks which update to show; `labels.ts` names the fields.
+  Bookkeeping changes (`order_legs`, timezones) get no row.
+- **Apply sends the plan's `token`.** A 400 means the booking changed since the card
+  was drawn: show the server's sentence and `reload()`.
 
 ## Gotchas
 

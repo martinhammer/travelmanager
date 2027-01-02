@@ -106,8 +106,21 @@ It is a CSS grid, not a `<table>`. Consequences to preserve:
   why `BookingDetails` uses `tm-` classes on its wrappers and why its separators
   (`.tm-divider`, `.tm-gap`, `.tm-segment-index`) are **real elements** — a
   flattened wrapper has no box to hang a border or margin on.
+- **The chips are what you have to do, then what is settled.** Bookings: All · To
+  review · Confirmed · Archived & discarded, where To review is drafts, possible
+  duplicates and pending updates. Messages: All · Waiting · Problems · Bookings · No
+  booking · Discarded. The rules are `passesReviewFilter` and `passesMessageFilter`,
+  and must match the server's filters.
+- **Discarded is derived** (`isDiscarded` in `messages.ts`): the user's flag, a
+  `related` email whose every update was rejected, or `unmatched`. Never write the flag for
+  an update. Such a row is muted and listed under All and Discarded only.
+  `statusLozenge` picks the first lozenge and `discardAction` the button; Restore
+  shows only where the server's `canRestore` says something would come back.
+- **In Messages, amber means the row wants something from the user**: a problem or a
+  pending update. Everything decided there is grey.
 - An expanded row opens with `NcNoteCard` notices from `messageNotices()`:
-  failure kind (error) → outcome for related/no_booking/dropped (info/info/warning)
+  failure kind (error) → outcome for related/unmatched/no_booking/dropped (dropped
+  is a warning, the others info)
   → a warning when `issueReasons` contains `repaired_json`. A row can carry
   several — a booking can be saved *and* have come from a repaired response.
   **`repaired_json` is why `messages.issue_reasons` exists**

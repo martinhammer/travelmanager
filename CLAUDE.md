@@ -34,8 +34,9 @@ Each names its entry in `docs/decisions.md`. Do not break one without a new deci
 - **Trips are first-class**, with manual booking→trip linking.
 - **Draft-then-confirm:** model output is stored as drafts; nothing is pushed
   anywhere until the user confirms.
-- **One message = one booking.** A later email about the same booking is
-  reported (`messages.status = related`), never applied.
+- **The first email creates a booking; a later sure match proposes an update,
+  which only the user applies** (`UpdatePlanner`). Missing means unknown, legs
+  not mentioned stay, passengers are only added.
 - **Whether two emails describe one booking is a judgement** (`BookingMatcher`),
   not a key.
 - **A possible duplicate is a relation between bookings**, not a fact about one.
@@ -76,7 +77,7 @@ pump(): QueuePlanner picks queued messages → ILlmService.scheduleText2Text
        → Task Processing (core:text2text)
 TaskSuccessful/FailedEvent → ExtractionResultHandler
        → ExtractionService.parseAndValidate() → BookingService.applyExtraction()
-       → DRAFT bookings; pump() again
+       → DRAFT bookings, or proposed updates to bookings already there; pump() again
 UI (Vue, OCS): Calendar (default) | Bookings | Trips | Messages + detail sidebar
 ```
 
@@ -84,7 +85,9 @@ UI (Vue, OCS): Calendar (default) | Bookings | Trips | Messages + detail sidebar
 OCP types): `ExtractionService`, `ListQuery`, `BookingMatcher`, `QueuePlanner`,
 `MailboxCursor`, `ReadSchedule`,
 `BackupFormat`, `BackupImportPlanner`, `MessageText`, `Imap/Html`,
-`Imap/ImapEndpoint`, `Pdf/PdfLayout`, `Db/ColumnText`.
+`Imap/ImapEndpoint`, `Pdf/PdfLayout`, `Db/ColumnText`, `UpdatePlanner` with its
+helpers (`FieldAges`, `LegLayout`, `LegPairing`, `UpdateComparison`, `UpdateDraft`,
+`TextFold`), `YearGuard`, `ForwardedMail`.
 
 ## Commands
 
@@ -104,7 +107,8 @@ npm run build           # vite build
 
 One pure test file standalone:
 `php vendor-bin/phpunit/vendor/phpunit/phpunit/phpunit --bootstrap vendor/autoload.php --no-configuration tests/unit/Service/ExtractionServiceTest.php`
-(`QueuePlannerTest`, `BookingMatcherTest` and `ListQueryTest` run the same way).
+(`QueuePlannerTest`, `BookingMatcherTest`, `UpdatePlannerTest` and `ListQueryTest` run
+the same way).
 
 `tests/integration/` runs the mapper queries against a real database. It needs a
 server checkout with the app enabled (CI: SQLite, MySQL, PostgreSQL) and is

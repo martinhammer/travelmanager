@@ -31,10 +31,17 @@ start. One line per item: date, the skill it concerns, what to do.
   pacing against the background job), refreshing on its
   own when the tab becomes visible again, and an `r` shortcut as in Mail.
 
-- ⏳ **Next step** (refreshed 2026-12-20): paging (`docs/paging-spec.md`, roadmap
-  #17) and the mailbox cursor (`docs/mailbox-cursor-spec.md`, roadmap #1) are in.
+- 2027-01-02 · Follow-up emails, left open: there is no real cancellation or
+  schedule-change email to test the prompt against (only a rebooking). Anonymise the
+  first one that arrives and add it as a fixture. `ForwardedMail` reads English
+  headers only; other languages fall back to the date of arrival.
+- 2027-01-02 · Train and bus tickets for unnamed passengers keep their entries, but
+  the panel shows no count ("2 passengers"). Undecided.
+
+- ⏳ **Next step** (refreshed 2027-01-02): paging (`docs/paging-spec.md`, roadmap
+  #17), the mailbox cursor (`docs/mailbox-cursor-spec.md`, roadmap #1) and applying
+  follow-up emails (`docs/follow-up-emails-spec.md`, roadmap #2) are in.
   Further prompt work is roadmap #4. The roadmap and its order live in the Travel
-  Manager roadmap doc; next come applying follow-up emails (#2, spec
-  ready to build: `docs/follow-up-emails-spec.md`), retention and the archive sweep with
+  Manager roadmap doc; next come retention and the archive sweep with
   `body_text`/`last_response` GC (#3), and the extraction quality loop (#4).
   Scanned PDF attachments (OCR) and Calendar/Notes projection remain deferred.

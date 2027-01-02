@@ -1,6 +1,8 @@
 # Apply follow-up emails — spec
 
-Status: **ready to build, not built yet** (2026-12-30), roadmap #2. Based on the
+Status: **implemented** (2027-01-02), roadmap #2; where the code settled or changed
+something, a *Built:* note says so. Sections 1 and 10 describe the code before it.
+Based on the
 feature definition and mocks Martin approved that day. A later email about a booking
 you already have becomes a **proposed update** on that booking; the user applies or
 rejects it. Points this spec settled beyond the definition are marked *Spec:*. Nothing

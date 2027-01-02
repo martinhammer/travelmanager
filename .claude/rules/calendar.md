@@ -151,8 +151,12 @@ and the wording lives in `labels.ts`.
   "Toolbar controls on narrow widths".
 - **The month summary is scoped to the month on screen** ("2 trips · 5 bookings ·
   1 draft"), which is the one count the navigation's global counters cannot give.
-  The draft count is a **button** that opens the earliest draft in the month, so
-  it is something you act on rather than a number you carry elsewhere.
+  The drafts, updates and possible duplicates are **buttons** that open the month's
+  earliest (`firstDraft`, `firstUpdate`, `firstDuplicate`, over one `earliest`), so
+  each is something you act on rather than a number you carry elsewhere.
+- **A pending update does not change how a bar looks.** It is only in `description`,
+  the bar's tooltip and `aria-label`, as "Update pending" after the review state
+  (`CalendarItem.update`).
 - **Week rows are `minmax(min-content, 1fr)`, never `minmax(<length>, 1fr)`.** A
   `1fr` *maximum* is a flexible track: it is sized by distributing free space and
   never by what is in it, so a fixed minimum lets a week with more lanes than its

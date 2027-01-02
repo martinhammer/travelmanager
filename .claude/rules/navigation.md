@@ -27,7 +27,9 @@ which is why *what is open* is a value rather than a component's internal state:
 - **Back is the browser's own history**, not a second stack: navigating pushes an
   entry, the panel's "←" calls `history.back()`, and its caption rides in
   `history.state.fromLabel` so it survives Back *and* Forward. A ref would
-  desync the moment someone used the browser's button.
+  desync the moment someone used the browser's button. `history.state.fromMessage`
+  rides along when a link leaves a message's panel (`openedFromMessage`), so the
+  booking opens on the update *that email* proposed, also after Back and Forward.
 - **Two ways in, and they differ.** `openDetail` (a list row) clears the trail;
   `openLinked` (a cross-link inside the panel) keeps it. Clicking Trip 2 in the
   list while Trip 1 is open must not offer "← Trip 1" — that describes a journey
@@ -62,6 +64,11 @@ this* and *is about this* are different claims and merging them would misreport
 what the app did. No backfill: the old rows' ids are recoverable only by parsing
 prose, and re-running the message fills the column properly.
 
+**Each link says what became of the update.** A "Relates to" row has a second line
+with its state (`relatedUpdateLabel`), and a booking's Related list has one row per
+email with the same, plus Undo on the latest applied one. The card that decides an
+update is only in the booking's panel (`UpdateCard.vue`).
+
 ## Navigation counters
 
 **"What awaits you, over how much there is"** — `NavCounter.vue`, one per row
@@ -80,10 +87,11 @@ work; the total is muted text beside it. Reasons, in the order they bind:
   "/ 14" with nothing in front of the slash. A row with nothing to do should look
   like one.
 - **The pair is labelled as a sentence** (`label`, the tooltip *and* the
-  accessible name): "3 of 14 bookings await review". Two numbers either side of a
+  accessible name): "3 bookings to review, of 14". Two numbers either side of a
   slash read as "3 14" aloud — the slash is punctuation nobody announces — so the
   numbers themselves are `aria-hidden` and the sentence is what is read.
-- `X` is drafts for Bookings and undiscarded failed/dropped for Messages. All
+- `X` is the To review queue for Bookings (drafts, possible duplicates, pending
+  updates; each booking once) and undiscarded failed/dropped for Messages. All
   numbers come from `GET /api/summary` and count every row, not the loaded ones;
   Trips' is the length of its list, which is always whole.
 

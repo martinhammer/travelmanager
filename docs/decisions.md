@@ -90,11 +90,10 @@ code follows the overrides.
 - **Draft-then-confirm**: LLM output is stored as drafts; nothing is pushed to
   Calendar/Notes until the user confirms (Calendar/Notes projection is deferred).
 - **A later email proposes an update, which only the user applies** (2026-12-24,
-  Martin, design approved 2026-12-30, roadmap #2, spec `docs/follow-up-emails-spec.md`;
-  **not built yet**).
+  Martin, design approved 2026-12-30, built 2027-01-02, roadmap #2, spec
+  `docs/follow-up-emails-spec.md`).
   Replaces "One message = one booking (MVP)", under which a later email was
-  reported and never applied. That is still what the code does until the spec is
-  implemented. The *first* email about a booking creates it. A later email that is
+  reported and never applied. The *first* email about a booking creates it. A later email that is
   a sure match becomes a **proposal** in a table of its own; the booking is not
   touched until the user applies it. A match that is not sure still becomes a draft
   in a duplicate group.
@@ -140,8 +139,26 @@ code follows the overrides.
     values of what it changed. These are not booking versions.
   - **No backfill** of emails already stored as `related`; a Retry turns one into a
     proposal.
+  - **"Sent" is the original's date when an email was forwarded** (`ForwardedMail`;
+    Martin, 2026-12-31). A mailbox of its own is filled by forwarding, in any order
+    and months late, so the forwarding date says nothing about which email is newer.
+    Messages still lists the date of arrival.
+  - **The model makes up years** (learned 2026-12-31 from a real rebooking: "25 May"
+    came back as 2023). The prompt now gives the day the email was sent, and
+    `YearGuard` corrects a year that is nowhere in the email and nowhere near that day,
+    with a `corrected_year` issue. It does not take the year from the booking, which
+    may be a guess too.
+  - **A cancelled leg does not take over a new service** (Martin, 2026-12-30): what
+    runs instead replaces it, or the new flight would be shown as cancelled.
+  - **What an update changes is never stored, only what the email said.** Apply sends
+    back a token for the plan the user saw, and is refused when the plan has changed
+    since. Every write locks the booking and re-plans its undecided updates, so
+    applying one can close another and undoing it opens that one again.
+  - **Restore is one request** (2027-01-01): restoring a message also reopens the
+    updates the user rejected. An update that closed itself has no Restore; undoing
+    the newer one is its way back.
 - **The lists' chips are what you have to do, then what is settled** (2026-12-30,
-  Martin, roadmap #2, spec `docs/follow-up-emails-spec.md` §8; **not built yet**).
+  Martin, built 2027-01-02, roadmap #2, spec `docs/follow-up-emails-spec.md` §8).
   Bookings: All · To review · Confirmed · Archived & discarded. Messages: All ·
   Waiting · Problems · Bookings · No booking · Discarded.
   - **To review is one queue**: drafts, possible duplicates and bookings with a
@@ -383,9 +400,9 @@ code follows the overrides.
       the earliest (`firstDuplicate`, extracted alongside `firstDraft` over a
       shared `earliest`). `CalendarItem.duplicate` is the row's
       `hasPossibleDuplicate`, which the server works out, since the rule involves
-      every *other* booking. **A pending update follows the same rule** (2026-12-30,
-      not built yet): a "{n} update(s)" button in the summary, and on the bar only
-      "Update pending" in its tooltip and `aria-label`. The drafts button then drops
+      every *other* booking. **A pending update follows the same rule** (2026-12-30):
+      a "{n} update(s)" button in the summary, and on the bar only
+      "Update pending" in its tooltip and `aria-label`. The drafts button dropped
       "to review", since being a button says there is something to open.
     - **`hasPossibleDuplicate` looks for a live partner** rather than
       testing `duplicateGroupId`: a group whose only other member you discarded
@@ -396,7 +413,7 @@ code follows the overrides.
       you hide it would make the toggle look like it resolved something.
     - **No navigation counter.** The month summary and the filter chip cover it;
       the nav is the one place a number costs attention on every screen.
-      **Changed 2026-12-30** (not built yet): the chip becomes part of To review, and
+      **Changed 2026-12-30**: the chip is now part of To review, and
       the Bookings counter counts that whole queue. See "The lists' chips".
   - **The Messages row banner shows on every email of a group**, derived from
     that run's booking having a partner left to compare with
@@ -557,11 +574,9 @@ code follows the overrides.
     status alone, so it stays true after a discard — otherwise the button that
     undoes the action would disappear along with the action. It is also what
     keeps the button off rows that never asked for anything.
-  - **Discarded rows stay in every other filter**, including their own status,
-    plus a **Discarded** chip so one can be found again. Discarding changes what
-    the app asks of you, not what it did. **Changed 2026-12-30** (not built yet): a
-    discarded row is listed under All and Discarded only, and Discard is also offered
-    on No booking emails. See "The lists' chips".
+  - **A discarded row is listed under All and Discarded only** (changed 2026-12-30;
+    it used to stay in every other filter too), and Discard is also offered on No
+    booking emails. See "The lists' chips".
   - **A retry clears it**, because re-running is how you say you think it can work
     after all — and that attempt's outcome is unknown, so a failure the user has
     not seen yet must be able to ask again.
@@ -654,17 +669,19 @@ code follows the overrides.
   - **JSON, not SQLite.** SQLite would need `pdo_sqlite` on a MySQL or Postgres
     server, and would mean opening a user-uploaded database file. `BackupFormat::VERSION`
     guards the shape: a newer file is refused with a request to update the app.
+    Version 3 (2026-12-31) added the proposed updates; they are imported only with a
+    booking this import inserts, since an existing booking keeps its own.
     Version 2 (2026-12-20) added the message failure kind `read` (see "The mailbox
     is read with a UID cursor"), which an older build would refuse as an unknown
-    value. Version 1 files still import; a version 2 file does not import into an
+    value. Older files still import; a newer file does not import into an
     older install.
-  - **What is in it:** trips, bookings and the whole message ledger, whose RFC
+  - **What is in it:** trips, bookings, proposed updates and the whole message ledger, whose RFC
     Message-IDs are what make the same mailbox read as already processed afterwards.
     **What is not:** settings (the IMAP password above all), the debug log, `tasks`
     (they point at tasks on the exporting server) and `user_id`, so a backup can move
     between accounts. Ids stay in the file only so its links can be followed, and are
-    rewritten on the way in (`trip_id`, `duplicate_group_id`, `related_booking_ids`),
-    so a `#/bookings/42` link does not survive a restore.
+    rewritten on the way in (`trip_id`, `duplicate_group_id`, `related_booking_ids`, an update's
+    `booking_id`), so a `#/bookings/42` link does not survive a restore.
   - **Export goes through `findAllOldestFirst`, never the list view's
     `findAllForUser`**, which caps at 200 rows and would forget the rest of the dedup
     record. `testAnExportCoversEveryColumn` fails if a new entity column is left out.

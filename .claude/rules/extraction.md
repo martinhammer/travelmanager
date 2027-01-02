@@ -4,6 +4,10 @@ paths:
   - "lib/Service/ExtractionResultHandler.php"
   - "lib/Service/BookingService.php"
   - "lib/Service/BookingMatcher.php"
+  - "lib/Service/BookingUpdateService.php"
+  - "lib/Service/UpdatePlanner.php"
+  - "lib/Service/YearGuard.php"
+  - "lib/Service/ForwardedMail.php"
   - "lib/Service/Dto/**"
   - "lib/Llm/**"
   - "tests/unit/Service/**"
@@ -76,6 +80,24 @@ review items 5 and 12):
 - **A repeated key refuses the response**, at any depth. `json_decode` keeps the
   last value silently, so a flight followed by a second `"bookings": []` decoded
   as no booking at all.
+
+**A booking without dates may still be a follow-up** (2026-12-31). "Your booking is
+cancelled" gives none. The date rule above holds for *creating* a booking, but:
+- `ExtractedBooking::$followUpDetails` keeps the undated legs that have a service
+  number or both places. Only updates read it; `insertBooking` reads `details`.
+- A booking refused for its dates that has a usable identifier goes to
+  `ExtractionResult::$undated` with its issue. `applyExtraction` proposes an update on
+  a sure match. Otherwise it creates nothing: `cancelled` or `changed` makes the
+  message **`unmatched`**, anything else counts as dropped.
+- **`cancelled` on a segment is `true` or absent.** Status `cancelled` means the whole
+  booking; some legs only is `changed`. An email that creates a booking with every
+  leg cancelled creates it cancelled.
+- **The model fills in what an email leaves out.** `YearGuard` corrects a made-up year
+  (`corrected_year`), and placeholder names ("your name", "Dear Traveler") are removed
+  from `passengers` and `guests`. On a flight the emptied entry goes too; a train or
+  bus ticket may be for people unnamed.
+- **Never treat an extraction as a patch.** What it changes on an existing booking is
+  for `UpdatePlanner` to say: missing means unknown.
 
 **Rejections are reported, never swallowed.** `parseAndValidate` returns an
 `ExtractionResult` (`bookings` + `issues`), where each `ExtractionIssue` carries a
