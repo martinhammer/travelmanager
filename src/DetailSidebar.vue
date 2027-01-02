@@ -26,6 +26,7 @@ import {
 	bookingLabel,
 	bookingStatusLabel,
 	actionLabel,
+	relatedUpdateLabel,
 	reviewLabels,
 	reviewStateLabel,
 	tripLabel,
@@ -187,6 +188,8 @@ const messageBookings = computed(() => ofMessage.value?.createdBookings ?? [])
 // separate from the list above — "made this" and "is about this" are different
 // claims, and conflating them would misreport what the app actually did.
 const messageRelated = computed(() => ofMessage.value?.relatedBookings ?? [])
+const updateFor = (bookingId: number): BookingUpdate | undefined =>
+	ofMessage.value?.updates.find((update) => update.bookingId === bookingId)
 
 // A third, different claim again: not "this email is about that booking" but
 // "these two bookings may be the same thing". It hangs off the bookings rather
@@ -394,8 +397,8 @@ const reviewVariant = (target: ReviewState): 'primary' | 'secondary' | 'error' =
 					<li v-if="bookingMessage !== null" :class="$style.linkRow">
 						<span class="tm-badge">{{ t('travelmanager', 'Message') }}</span>
 						<NcButton :class="$style.link" variant="tertiary" @click="follow('message', bookingMessage.id)">
-							<span :class="$style.email">
-								<span :class="$style.subject">{{ bookingMessage.subject || bookingMessage.messageId }}</span>
+							<span :class="$style.twoLines">
+								<span :class="$style.firstLine">{{ bookingMessage.subject || bookingMessage.messageId }}</span>
 								<span :class="$style.meta">{{ formatDay(bookingMessage.sentAt) }}</span>
 							</span>
 						</NcButton>
@@ -409,8 +412,8 @@ const reviewVariant = (target: ReviewState): 'primary' | 'secondary' | 'error' =
 							variant="tertiary"
 							:disabled="update.message === null"
 							@click="update.message !== null && follow('message', update.message.id)">
-							<span :class="$style.email">
-								<span :class="$style.subject">{{ update.message?.subject || t('travelmanager', '(no subject)') }}</span>
+							<span :class="$style.twoLines">
+								<span :class="$style.firstLine">{{ update.message?.subject || t('travelmanager', '(no subject)') }}</span>
 								<span :class="$style.meta">{{ formatDay(update.sentAt) }} · {{ updateStateLabel(update) }}</span>
 							</span>
 						</NcButton>
@@ -556,7 +559,12 @@ const reviewVariant = (target: ReviewState): 'primary' | 'secondary' | 'error' =
 						<li v-for="item in messageRelated" :key="item.id" :class="$style.linkRow">
 							<span class="tm-badge">{{ typeName(item.type) }}</span>
 							<NcButton :class="$style.link" variant="tertiary" @click="follow('booking', item.id)">
-								{{ bookingLabel(item) }}
+								<span :class="$style.twoLines">
+									<span :class="$style.firstLine">{{ bookingLabel(item) }}</span>
+									<span v-if="updateFor(item.id) !== undefined" :class="$style.meta">
+										{{ relatedUpdateLabel(updateFor(item.id)!) }}
+									</span>
+								</span>
 							</NcButton>
 						</li>
 					</ul>
@@ -635,15 +643,15 @@ const reviewVariant = (target: ReviewState): 'primary' | 'secondary' | 'error' =
 	flex: 1;
 }
 
-/* An email: its subject on one line, and below it when it was sent. */
-.email {
+/* A link with a second, quieter line: an email's date, or what became of its update. */
+.twoLines {
 	display: block;
 	min-width: 0;
 	text-align: start;
 	line-height: 1.3;
 }
 
-.subject,
+.firstLine,
 .meta {
 	display: block;
 	overflow: hidden;

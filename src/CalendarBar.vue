@@ -9,6 +9,7 @@ import BusIcon from 'vue-material-design-icons/Bus.vue'
 import CarIcon from 'vue-material-design-icons/Car.vue'
 import MapMarkerIcon from 'vue-material-design-icons/MapMarker.vue'
 import TrainIcon from 'vue-material-design-icons/Train.vue'
+import { t } from '@nextcloud/l10n'
 import type { CalendarItem } from './calendar'
 import { contrastingText } from './calendar'
 import { formatSpan } from './grid'
@@ -129,6 +130,7 @@ const description = computed(() => {
 		item.label,
 		typeName(item.type ?? ''),
 		item.reviewState === null ? null : reviewStateLabel(item.reviewState),
+		item.update ? t('travelmanager', 'Update pending') : null,
 		formatSpan(item.start, item.end) || null,
 	].filter(Boolean).join(' · ')
 })

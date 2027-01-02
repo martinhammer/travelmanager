@@ -200,6 +200,34 @@ class BookingUpdateService {
 	}
 
 	/**
+	 * Take back every rejection the user made of what one email proposed. One on a
+	 * booking that is put away stays as it is.
+	 *
+	 * @return bool false when there were such updates and none of them waits again,
+	 *              because the bookings have come to say the same
+	 */
+	public function reopenAllFrom(string $userId, string $messageId): bool {
+		$hadAny = false;
+		$waits = false;
+		foreach ($this->updateMapper->findBookingIdsOfMessage($userId, $messageId) as $bookingId) {
+			foreach ($this->updateMapper->findForBooking($userId, $bookingId) as $update) {
+				if ($update->getSourceMessageId() !== $messageId
+					|| $update->getState() !== BookingUpdate::STATE_REJECTED || $update->getReason() !== null) {
+					continue;
+				}
+				$hadAny = true;
+				try {
+					$this->reopen($userId, $update->getId());
+					$waits = $waits || $this->updateMapper->find($update->getId(), $userId)->getState() === BookingUpdate::STATE_PENDING;
+				} catch (DoesNotExistException|UpdateRefusedException) {
+					continue; // Gone, put away or decided again since it was read.
+				}
+			}
+		}
+		return $waits || !$hadAny;
+	}
+
+	/**
 	 * Put back what the booking's latest applied update changed. The update waits
 	 * for a decision again.
 	 *

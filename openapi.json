@@ -3908,6 +3908,7 @@
             "delete": {
                 "operationId": "message-restore",
                 "summary": "Restore a discarded message to where it was listed before",
+                "description": "Also takes back the user's rejection of any update the message proposed.",
                 "tags": [
                     "message"
                 ],
@@ -3974,6 +3975,34 @@
                     },
                     "404": {
                         "description": "Message not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Its updates have nothing left to change",
                         "content": {
                             "application/json": {
                                 "schema": {

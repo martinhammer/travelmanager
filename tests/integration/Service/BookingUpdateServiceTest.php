@@ -436,6 +436,41 @@ final class BookingUpdateServiceTest extends MapperTestCase {
 		$this->assertState(self::SECOND, 'rejected', 'nothing_new');
 	}
 
+	public function testRestoringAnEmailReopensWhatTheUserRejected(): void {
+		$id = $this->original();
+		$this->read(self::FIRST, self::legs(self::leg('2027-05-25T11:00:00')));
+		$this->read(self::SECOND, self::legs(self::leg('2027-05-25T12:00:00')));
+		$this->updateService->reject(self::USER, $this->id(self::FIRST));
+		$this->updateService->reject(self::USER, $this->id(self::SECOND));
+
+		$this->assertTrue($this->updateService->reopenAllFrom(self::USER, self::FIRST));
+
+		// Only that email's.
+		$this->assertState(self::FIRST, 'pending');
+		$this->assertState(self::SECOND, 'rejected');
+
+		// On a booking that is put away it stays rejected.
+		$this->service->setReviewState(self::USER, $id, 'archived');
+		$this->assertFalse($this->updateService->reopenAllFrom(self::USER, self::SECOND));
+		$this->assertState(self::SECOND, 'rejected');
+		// Nor is anything reached through another user's name.
+		$this->assertTrue($this->updateService->reopenAllFrom(self::OTHER, self::SECOND));
+		$this->assertState(self::SECOND, 'rejected');
+	}
+
+	public function testRestoringFindsOutThatNothingIsLeftToChange(): void {
+		$this->original();
+		$this->read(self::FIRST, self::legs(self::leg('2027-05-25T11:00:00')));
+		$this->read(self::SECOND, self::legs(self::leg('2027-05-25T11:00:00')));
+		$this->updateService->reject(self::USER, $this->id(self::SECOND));
+		$this->apply(self::FIRST);
+
+		$this->assertFalse($this->updateService->reopenAllFrom(self::USER, self::SECOND));
+		$this->assertState(self::SECOND, 'rejected', 'nothing_new');
+		// A second time there is nothing the user rejected, so nothing to refuse.
+		$this->assertTrue($this->updateService->reopenAllFrom(self::USER, self::SECOND));
+	}
+
 	public function testAnEditThatSaysTheSameClosesAnUpdate(): void {
 		$id = $this->original();
 		$this->read(self::FIRST, ['confirmation_number' => 'ZZ998877', 'status' => 'confirmed'] + self::legs(self::leg('2027-05-25T10:00:00')));

@@ -1,4 +1,4 @@
-import type { BookingSummary, Message, MessageAttachment, MessageSummary } from './api'
+import type { BookingSummary, Message, MessageAttachment, MessageSummary, UpdateState } from './api'
 import type { SortColumn } from './grid'
 
 /**
@@ -78,6 +78,41 @@ export const isDiscarded = (message: DiscardFacts): boolean =>
 	message.discarded
 	|| message.status === 'unmatched'
 	|| (message.status === 'related' && message.updateState === 'rejected')
+
+/** An email's own lozenge in the list. */
+export interface StatusLozenge {
+	label: string
+	/** Amber: it wants something from the user. */
+	isWarning: boolean
+}
+
+const UPDATE_LABELS: Record<UpdateState, string> = {
+	pending: 'Update pending',
+	applied: 'Update applied',
+	rejected: 'Update rejected',
+}
+
+/**
+ * What the list says of an email. For one about a booking the user has, what became
+ * of its update says more than that the booking existed.
+ * @param message the ledger row
+ */
+export const statusLozenge = (message: MessageSummary): StatusLozenge =>
+	message.status === 'related' && message.updateState !== null
+		? { label: UPDATE_LABELS[message.updateState], isWarning: message.updateState === 'pending' && !message.discarded }
+		: { label: messageStatusLabel(message.status), isWarning: unresolved(message) && !message.discarded }
+
+/**
+ * Which of Discard and Restore a row offers, if any. Not Restore where nothing would
+ * come back: an update that closed itself, or one whose booking was not found.
+ * @param message the ledger row
+ */
+export const discardAction = (message: MessageSummary): 'discard' | 'restore' | null => {
+	if (isDiscarded(message)) {
+		return message.canRestore ? 'restore' : null
+	}
+	return isDiscardable(message) ? 'discard' : null
+}
 
 /**
  * Whether a filter lets a message through, by the rule the server lists by. For

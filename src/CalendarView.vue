@@ -20,6 +20,7 @@ import {
 	bookingItems,
 	firstDraft,
 	firstDuplicate,
+	firstUpdate,
 	isInMonth,
 	layoutMonth,
 	monthOf,
@@ -193,6 +194,13 @@ const onOpenDraft = (): void => {
 	}
 }
 
+const onOpenUpdate = (): void => {
+	const item = firstUpdate(items.value, month.value)
+	if (item !== null) {
+		onOpen(item)
+	}
+}
+
 const onOpenDuplicate = (): void => {
 	const item = firstDuplicate(items.value, month.value)
 	if (item !== null) {
@@ -301,7 +309,13 @@ const isMobile = useIsMobile()
 					{{ t('travelmanager', '{n} draft(s)', { n: summary.drafts }) }}
 				</NcButton>
 			</template>
-			<!-- Deliberately here and not on the bars. A bar already spends its
+			<template v-if="summary.updates > 0">
+				<span aria-hidden="true">·</span>
+				<NcButton variant="secondary" @click="onOpenUpdate">
+					{{ t('travelmanager', '{n} update(s)', { n: summary.updates }) }}
+				</NcButton>
+			</template>
+			<!-- Deliberately here and not on the bars, as the updates are. A bar already spends its
 			     colour on which trip, its outline on draft, and its one glyph on
 			     the booking type — which below 640px is all that is left of it. The
 			     summary is where this month's outstanding work already lives, and a

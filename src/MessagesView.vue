@@ -17,15 +17,14 @@ import {
 	type MessageSort,
 	MESSAGE_COLUMNS,
 	hasDetails,
-	isDiscardable,
+	discardAction,
 	isDiscarded,
 	messageDetails,
 	messageNotices,
 	readAttachments,
-	messageStatusLabel,
 	passesMessageFilter,
 	retryable,
-	unresolved,
+	statusLozenge,
 } from './messages'
 import { isOpen, messagesList, openDetail, route } from './navigation'
 import { refusalMessage } from './backup'
@@ -259,7 +258,11 @@ const onDiscard = (id: number, discarded: boolean) => whileInFlight(id, async ()
 			: t('travelmanager', 'Message restored'))
 		await reload()
 	} catch (e) {
-		showError(t('travelmanager', 'Could not update this message'))
+		const refusal = refusalMessage(e)
+		showError(refusal ?? t('travelmanager', 'Could not update this message'))
+		if (refusal !== null) {
+			await reload()
+		}
 	}
 })
 
@@ -361,9 +364,9 @@ const isMobile = useIsMobile()
 						     "this wants something from you" and this row no longer does. -->
 						<span class="tm-badges tm-cell-status">
 							<span :class="['tm-badge', {
-								'tm-badge-warning': unresolved(item) && !item.discarded,
+								'tm-badge-warning': statusLozenge(item).isWarning,
 							}]">
-								{{ messageStatusLabel(item.status) }}
+								{{ statusLozenge(item).label }}
 							</span>
 							<span v-if="isDiscarded(item)" class="tm-badge">
 								{{ t('travelmanager', 'Discarded') }}
@@ -426,13 +429,13 @@ const isMobile = useIsMobile()
 								{{ t('travelmanager', 'Retry extraction') }}
 							</NcButton>
 							<!-- For the rows a retry cannot fix, and to clear away what was
-							     never a booking. Discard/Restore, as on a booking. Restore
-							     follows the flag, so whatever was discarded can come back. -->
-							<NcButton v-if="isDiscardable(item) || item.discarded"
+							     never a booking. Discard/Restore, as on a booking. Restore is
+							     also the way back from rejecting this email's update. -->
+							<NcButton v-if="discardAction(item) !== null"
 								variant="secondary"
 								:disabled="inFlight.has(item.id)"
-								@click="onDiscard(item.id, !item.discarded)">
-								{{ item.discarded
+								@click="onDiscard(item.id, discardAction(item) === 'discard')">
+								{{ discardAction(item) === 'restore'
 									? t('travelmanager', 'Restore')
 									: t('travelmanager', 'Discard') }}
 							</NcButton>

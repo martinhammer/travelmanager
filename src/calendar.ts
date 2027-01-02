@@ -281,6 +281,8 @@ export interface CalendarItem extends Spanning {
 	 * day and whether or not it is shown here. Always false for trips.
 	 */
 	duplicate: boolean
+	/** A later email's update waits for a decision. Always false for trips. */
+	update: boolean
 }
 
 /**
@@ -327,6 +329,7 @@ const legItems = (booking: CalendarBooking, label: string, color: string | null)
 		return [{
 			kind: 'booking' as const,
 			duplicate: booking.hasPossibleDuplicate,
+			update: booking.hasPendingUpdate,
 			id: booking.id,
 			key: `booking-${booking.id}-${index}`,
 			type: booking.type,
@@ -379,6 +382,7 @@ export const bookingItems = (
 	return [{
 		kind: 'booking',
 		duplicate: booking.hasPossibleDuplicate,
+		update: booking.hasPendingUpdate,
 		id: booking.id,
 		key: `booking-${booking.id}`,
 		type: booking.type,
@@ -410,6 +414,7 @@ export const tripItem = (row: TripRow, label: string): CalendarItem | null => {
 		// A trip is never a duplicate of anything: the flag is about bookings
 		// extracted more than once, and a trip is created by hand.
 		duplicate: false,
+		update: false,
 		id: row.trip.id,
 		key: `trip-${row.trip.id}`,
 		// Its own work/leisure, which the bar draws as a briefcase or a backpack.
@@ -581,6 +586,7 @@ export interface MonthSummary {
 	trips: number
 	bookings: number
 	drafts: number
+	updates: number
 	duplicates: number
 }
 
@@ -602,6 +608,7 @@ export const monthSummary = (items: CalendarItem[], month: CalendarMonth): Month
 		trips: distinct((item) => item.kind === 'trip'),
 		bookings: distinct((item) => item.kind === 'booking'),
 		drafts: distinct((item) => item.reviewState === 'draft'),
+		updates: distinct((item) => item.update),
 		duplicates: distinct((item) => item.duplicate),
 	}
 }
@@ -615,6 +622,15 @@ export const monthSummary = (items: CalendarItem[], month: CalendarMonth): Month
  */
 export const firstDraft = (items: CalendarItem[], month: CalendarMonth): CalendarItem | null =>
 	earliest(items, month, (item) => item.reviewState === 'draft')
+
+/**
+ * The earliest booking in the month with an update to decide on, for the summary's
+ * update count, as firstDraft is for the drafts.
+ * @param items every item on the calendar
+ * @param month the month being shown
+ */
+export const firstUpdate = (items: CalendarItem[], month: CalendarMonth): CalendarItem | null =>
+	earliest(items, month, (item) => item.update)
 
 /**
  * The earliest booking in the month that may duplicate another, so the summary's

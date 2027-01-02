@@ -11,6 +11,7 @@ import {
 	contrastingText,
 	firstDraft,
 	firstDuplicate,
+	firstUpdate,
 	MIN_LANES,
 	isInMonth,
 	layoutMonth,
@@ -60,6 +61,7 @@ const item = (over: Partial<CalendarItem> = {}): CalendarItem => ({
 	color: null,
 	label: 'BA2551',
 	duplicate: false,
+	update: false,
 	start: '2026-09-10',
 	end: '2026-09-10',
 	...over,
@@ -290,6 +292,7 @@ describe('what goes on the grid', () => {
 
 	it('marks every leg of a booking that may be a duplicate', () => {
 		expect(bookingItems({ ...returnTrip, hasPossibleDuplicate: true }, 'x').every((i) => i.duplicate)).toBe(true)
+		expect(bookingItems({ ...returnTrip, hasPendingUpdate: true }, 'x').every((i) => i.update)).toBe(true)
 		expect(bookingItems(returnTrip, 'x').some((i) => i.duplicate)).toBe(false)
 	})
 
@@ -561,7 +564,7 @@ describe('monthSummary', () => {
 		const legs = [0, 1, 2, 3].map((n) => item({
 			id: 51, key: `booking-51-${n}`, reviewState: 'draft', start: '2026-09-12',
 		}))
-		expect(monthSummary(legs, september)).toEqual({ trips: 0, bookings: 1, drafts: 1, duplicates: 0 })
+		expect(monthSummary(legs, september)).toEqual({ trips: 0, bookings: 1, drafts: 1, updates: 0, duplicates: 0 })
 	})
 
 	it('counts the bookings still to be settled as duplicates', () => {
@@ -579,7 +582,7 @@ describe('monthSummary', () => {
 			item({ id: 1, kind: 'trip', reviewState: null, start: '2026-09-10', end: '2026-09-14' }),
 			item({ id: 2, reviewState: 'draft', start: '2026-09-10' }),
 			item({ id: 3, reviewState: 'confirmed', start: '2026-09-12' }),
-		], september)).toEqual({ trips: 1, bookings: 2, drafts: 1, duplicates: 0 })
+		], september)).toEqual({ trips: 1, bookings: 2, drafts: 1, updates: 0, duplicates: 0 })
 	})
 
 	it('counts a span that only reaches into the month', () => {
@@ -603,6 +606,18 @@ describe('monthSummary', () => {
 		]
 		expect(firstDraft(items, september)?.id).toBe(2)
 		expect(firstDraft(items, { year: 2026, month: 11 })).toBeNull()
+	})
+
+	it('counts a booking with an update once, and offers the earliest', () => {
+		const items = [
+			item({ id: 1, update: true, start: '2026-09-20' }),
+			item({ id: 2, key: 'booking-2-0', update: true, start: '2026-09-04' }),
+			item({ id: 2, key: 'booking-2-1', update: true, start: '2026-09-08' }),
+			item({ id: 3, start: '2026-09-01' }),
+		]
+		expect(monthSummary(items, september).updates).toBe(2)
+		expect(firstUpdate(items, september)?.id).toBe(2)
+		expect(firstUpdate(items, { year: 2026, month: 11 })).toBeNull()
 	})
 
 	it('offers the earliest possible duplicate in the month the same way', () => {

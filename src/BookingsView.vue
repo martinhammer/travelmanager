@@ -3,6 +3,7 @@ import { watch } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import ContentDuplicateIcon from 'vue-material-design-icons/ContentDuplicate.vue'
+import EmailEditOutlineIcon from 'vue-material-design-icons/EmailEditOutline.vue'
 import { useIsMobile } from '@nextcloud/vue/composables/useIsMobile'
 import { t } from '@nextcloud/l10n'
 import {
@@ -193,8 +194,12 @@ const isMobile = useIsMobile()
 							@click.stop.prevent="openDetail('booking', item.id)">
 							{{ item.title ? decodeHtmlEntities(item.title) : typeName(item.type) }}
 						</button>
+						<EmailEditOutlineIcon v-if="item.hasPendingUpdate"
+							:class="$style.mark"
+							:size="16"
+							:title="t('travelmanager', 'Update to review')" />
 						<ContentDuplicateIcon v-if="item.hasPossibleDuplicate"
-							:class="$style.duplicate"
+							:class="$style.mark"
 							:size="16"
 							:title="t('travelmanager', 'May be the same as another booking')" />
 					</span>
@@ -234,8 +239,8 @@ const isMobile = useIsMobile()
 </template>
 
 <style module>
-/* Warning colour, but not warning iconography: a possible duplicate is a
-   question, not a fault, and often a benign one. A triangle here would spend the
+/* Warning colour, but not warning iconography: a possible duplicate
+   and a proposed update are questions, not faults, and often benign ones. A triangle here would spend the
    same alarm the Messages notices use for real failures. Never shrinks — the
    title beside it is what gives way.
 
@@ -244,7 +249,7 @@ const isMobile = useIsMobile()
    on dark). Used as a colour it renders near-white on white. The -text half
    inverts with the theme, so this stays readable in both. Same pairing as
    .tm-badge-warning in grid.css. */
-.duplicate {
+.mark {
 	flex-shrink: 0;
 	color: var(--color-warning-text, #8a6d00);
 }

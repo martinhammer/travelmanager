@@ -1,7 +1,7 @@
 import { t } from '@nextcloud/l10n'
 import type { BookingBase, BookingUpdate, ReviewState, Trip, TripType } from './api'
 import { bookingSpan, decodeHtmlEntities } from './bookings'
-import { formatSpan } from './grid'
+import { formatDay, formatSpan } from './grid'
 import { allTripRows } from './store'
 import { isTripType } from './trips'
 import type { RowSubject, UpdateRow } from './updates'
@@ -208,3 +208,23 @@ const updateStateLabels: Record<string, string> = {
 
 export const updateStateLabel = (update: Pick<BookingUpdate, 'state' | 'reason'>): string =>
 	updateStateLabels[update.reason ?? update.state] ?? updateStateLabels[update.state]
+
+/**
+ * The same, where the row names a booking rather than the update: an email's
+ * "Relates to".
+ * @param update the update the email proposed for that booking
+ */
+export const relatedUpdateLabel = (update: BookingUpdate): string => {
+	switch (update.state) {
+	case 'pending':
+		return t('travelmanager', 'Update pending')
+	case 'applied':
+		return [t('travelmanager', 'Update applied'), formatDay(update.decidedAt)].filter(Boolean).join(' · ')
+	case 'rejected':
+		return [
+			t('travelmanager', 'Update rejected'),
+			update.reason === 'replaced' ? t('travelmanager', 'Replaced by a newer email') : null,
+			update.reason === 'nothing_new' ? t('travelmanager', 'Nothing new') : null,
+		].filter(Boolean).join(' · ')
+	}
+}

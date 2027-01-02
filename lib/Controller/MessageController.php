@@ -215,17 +215,26 @@ class MessageController extends OCSController {
 	/**
 	 * Restore a discarded message to where it was listed before
 	 *
+	 * Also takes back the user's rejection of any update the message proposed.
+	 *
 	 * @param int $id Id of the message
 	 * @return DataResponse<Http::STATUS_OK, TravelManagerMessage, array{}>
 	 * @throws OCSNotFoundException Message not found
+	 * @throws OCSBadRequestException Its updates have nothing left to change
 	 *
 	 * 200: Message restored
+	 * 400: Its updates have nothing left to change
 	 * 404: Message not found
 	 */
 	#[NoAdminRequired]
 	#[ApiRoute(verb: 'DELETE', url: '/api/messages/{id}/discard')]
 	public function restore(int $id): DataResponse {
 		try {
+			$message = $this->mapper->find($id, $this->uid());
+			$isWaiting = $this->updateService->reopenAllFrom($this->uid(), $message->getMessageId());
+			if (!$isWaiting && !$message->getDiscarded()) {
+				throw new OCSBadRequestException('This update has nothing left to change on the booking.');
+			}
 			return new DataResponse($this->ingestionService->discardMessage($this->uid(), $id, false)->jsonSerialize());
 		} catch (DoesNotExistException) {
 			throw new OCSNotFoundException();

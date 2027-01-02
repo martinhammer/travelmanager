@@ -669,6 +669,10 @@ There is no History section. In **Related**, after the Trip row (one line, as to
   Restore, because there is nothing left to review.
 - The Messages counter keeps counting Problems.
 
+*Built:* Restore is one request, `DELETE /api/messages/{id}/discard`, which now also
+reopens the rejected updates. When none of them has anything left to change, it is
+refused with a sentence, and the row stays under Discarded without a Restore.
+
 ### 8.6 Message sidebar, notices, trips
 
 - A "Relates to" row gets a second, grey line with the update's state: "Update

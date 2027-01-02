@@ -36,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A booking's panel shows a proposed update as a table of what is there now and what
   the email says, with Apply update and Reject. Every update is listed under Related,
   with Undo beside the latest one applied.
+- An icon in the Bookings list, a tooltip and a button in the calendar, and "Update
+  pending" in Messages show where an update waits. Restoring an email takes back the
+  rejection of its update.
 - A cancelled leg is struck through, and a flight with seats for several passengers
   lists them by name.
 - An email whose every proposed update was rejected is listed under Discarded.

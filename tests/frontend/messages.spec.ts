@@ -3,7 +3,9 @@ import type { BookingSummary, Message, MessageAttachment, MessageSummary } from 
 import {
 	hasDetails,
 	isDiscardable,
+	discardAction,
 	isDiscarded,
+	statusLozenge,
 	messageDetails,
 	messageNotices,
 	messageStatusLabel,
@@ -67,6 +69,48 @@ describe('isDiscarded', () => {
 		expect(isDiscarded(message({ status: 'unmatched' }))).toBe(true)
 		expect(isDiscarded(message({ status: 'related' }))).toBe(false)
 		expect(isDiscarded(message({ status: 'related', updateState: 'rejected' }))).toBe(true)
+	})
+})
+
+describe('statusLozenge', () => {
+	const of = (overrides: Partial<MessageSummary>) => {
+		const { label, isWarning } = statusLozenge(message(overrides))
+		return isWarning ? `${label} (amber)` : label
+	}
+
+	it('says what became of an update instead of that the booking existed', () => {
+		expect(of({ status: 'related' })).toBe('Existing booking')
+		expect(of({ status: 'related', updateState: 'pending' })).toBe('Update pending (amber)')
+		expect(of({ status: 'related', updateState: 'applied' })).toBe('Update applied')
+		expect(of({ status: 'related', updateState: 'rejected' })).toBe('Update rejected')
+		expect(of({ status: 'unmatched' })).toBe('Update rejected')
+	})
+
+	it('is amber for a problem until it is discarded', () => {
+		expect(of({ status: 'dropped' })).toBe('Invalid (amber)')
+		expect(of({ status: 'dropped', discarded: true })).toBe('Invalid')
+		expect(of({ status: 'processed' })).toBe('New booking')
+	})
+})
+
+describe('discardAction', () => {
+	const of = (overrides: Partial<MessageSummary>) => discardAction(message(overrides))
+
+	it('offers Discard where there is nothing else to do', () => {
+		expect(of({ status: 'failed' })).toBe('discard')
+		expect(of({ status: 'no_booking' })).toBe('discard')
+		expect(of({ status: 'processed' })).toBeNull()
+		expect(of({ status: 'related', updateState: 'pending' })).toBeNull()
+	})
+
+	it('offers Restore only where something would come back', () => {
+		expect(of({ status: 'failed', discarded: true, canRestore: true })).toBe('restore')
+		expect(of({ status: 'related', updateState: 'rejected', canRestore: true })).toBe('restore')
+		// It closed itself, or the booking was never found.
+		expect(of({ status: 'related', updateState: 'rejected' })).toBeNull()
+		expect(of({ status: 'unmatched' })).toBeNull()
+		// One of its two updates still waits, so it is not under Discarded.
+		expect(of({ status: 'related', updateState: 'pending', canRestore: true })).toBeNull()
 	})
 })
 

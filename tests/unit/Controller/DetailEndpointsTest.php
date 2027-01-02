@@ -33,6 +33,7 @@ final class DetailEndpointsTest extends TestCase {
 	private BookingMapper&MockObject $bookingMapper;
 	private ProcessedMessageMapper&MockObject $messageMapper;
 	private BookingUpdateService&MockObject $updateService;
+	private IngestionService&MockObject $ingestionService;
 	private BookingController $bookings;
 	private MessageController $messages;
 
@@ -41,6 +42,7 @@ final class DetailEndpointsTest extends TestCase {
 		$this->bookingMapper = $this->createMock(BookingMapper::class);
 		$this->messageMapper = $this->createMock(ProcessedMessageMapper::class);
 		$this->updateService = $this->createMock(BookingUpdateService::class);
+		$this->ingestionService = $this->createMock(IngestionService::class);
 		$service = new BookingService(
 			$this->bookingMapper,
 			$this->createMock(TripMapper::class),
@@ -56,7 +58,7 @@ final class DetailEndpointsTest extends TestCase {
 			'travelmanager',
 			$request,
 			$this->messageMapper,
-			$this->createMock(IngestionService::class),
+			$this->ingestionService,
 			$service,
 			$this->updateService,
 			'alice',
@@ -169,5 +171,33 @@ final class DetailEndpointsTest extends TestCase {
 		self::assertSame('{"bookings":[]}', $data['message']['lastResponse']);
 		self::assertSame([1, 2, 3], array_column($data['createdBookings'], 'id'));
 		self::assertSame([4], array_column($data['relatedBookings'], 'id'));
+	}
+
+	public function testRestoreClearsTheFlagAndTakesRejectionsBack(): void {
+		$this->messageMapper->method('find')->willReturn($this->message());
+		$this->updateService->expects(self::once())->method('reopenAllFrom')->with('alice', '<a@example.com>')->willReturn(true);
+		$this->ingestionService->expects(self::once())->method('discardMessage')->with('alice', 9, false)->willReturn($this->message());
+
+		self::assertSame(9, $this->messages->restore(9)->getData()['id']);
+	}
+
+	public function testRestoreSaysWhenNothingIsLeftToChange(): void {
+		$this->messageMapper->method('find')->willReturn($this->message());
+		$this->updateService->method('reopenAllFrom')->willReturn(false);
+		$this->ingestionService->expects(self::never())->method('discardMessage');
+
+		$this->expectException(OCSBadRequestException::class);
+		$this->expectExceptionMessage('nothing left to change');
+		$this->messages->restore(9);
+	}
+
+	public function testRestoreOfADiscardedMessageWorksWhateverItsUpdates(): void {
+		$message = $this->message();
+		$message->setDiscarded(true);
+		$this->messageMapper->method('find')->willReturn($message);
+		$this->updateService->method('reopenAllFrom')->willReturn(false);
+		$this->ingestionService->expects(self::once())->method('discardMessage')->willReturn($message);
+
+		$this->messages->restore(9);
 	}
 }
